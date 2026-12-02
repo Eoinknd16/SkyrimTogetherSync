@@ -51,8 +51,8 @@ TogetherSync listens for the game's own quest-stage, quest-start and item-pickup
 GitHub Actions builds every push (see `.github/workflows/build.yml`). To build locally on Windows you need Visual Studio 2022 (C++ workload), CMake 3.25+, Ninja and vcpkg (`VCPKG_ROOT` set):
 
 ```powershell
-git clone --recursive https://github.com/Eoinknd16/TogetherSync
-cd TogetherSync
+git clone --recursive https://github.com/Eoinknd16/SkyrimTogetherSync
+cd SkyrimTogetherSync
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
   -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
   -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
