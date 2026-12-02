@@ -64,6 +64,15 @@ namespace TS
 		syncKeys = ReadBool(path, L"General", L"bSyncKeys", syncKeys);
 		catchUpOnJoin = ReadBool(path, L"General", L"bCatchUpOnJoin", catchUpOnJoin);
 		showNotifications = ReadBool(path, L"General", L"bShowNotifications", showNotifications);
+		syncMapMarkers = ReadBool(path, L"General", L"bSyncMapMarkers", syncMapMarkers);
+		syncLocks = ReadBool(path, L"General", L"bSyncLocks", syncLocks);
+		syncAlchemy = ReadBool(path, L"General", L"bSyncAlchemy", syncAlchemy);
+
+		newsFeed = ReadBool(path, L"NewsFeed", L"bEnabled", newsFeed);
+		newsLevels = ReadBool(path, L"NewsFeed", L"bLevels", newsLevels);
+		newsSpells = ReadBool(path, L"NewsFeed", L"bSpells", newsSpells);
+		newsLocations = ReadBool(path, L"NewsFeed", L"bLocations", newsLocations);
+		newsCleared = ReadBool(path, L"NewsFeed", L"bCleared", newsCleared);
 
 		allowLowerStages = ReadBool(path, L"Quests", L"bAllowLowerStages", allowLowerStages);
 		includeMiscQuests = ReadBool(path, L"Quests", L"bIncludeMiscQuests", includeMiscQuests);
@@ -75,5 +84,8 @@ namespace TS
 			"Settings: quests={} questStarts={} keys={} catchUp={} notify={} lowerStages={} misc={} questBlock={} keyBlock={}",
 			syncQuests, syncQuestStarts, syncKeys, catchUpOnJoin, showNotifications,
 			allowLowerStages, includeMiscQuests, questBlocklist.size(), keyBlocklist.size());
+		SKSE::log::info(
+			"Settings: map={} locks={} alchemy={} news={} (levels={} spells={} locations={} cleared={})",
+			syncMapMarkers, syncLocks, syncAlchemy, newsFeed, newsLevels, newsSpells, newsLocations, newsCleared);
 	}
 }

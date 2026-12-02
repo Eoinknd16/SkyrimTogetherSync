@@ -4,7 +4,11 @@ An SKSE plugin for **Skyrim Together Reborn** that lets the whole party share pr
 
 - **Shared quests.** When anyone picks up a quest, advances it or completes it, everyone else's journal does the same.
 - **Shared keys.** When anyone picks up a key, everyone gets a copy, so any locked door one of you can open, all of you can.
-- **Catch-up.** When someone loads in or turns up in your world, they receive everyone's quest progress and keys.
+- **Shared map discoveries.** When anyone discovers a location, it's added to everyone's map with fast travel.
+- **Shared lockpicking.** When anyone picks or unlocks a door or chest, it unlocks for everyone.
+- **Shared alchemy knowledge.** When anyone learns an ingredient effect (eating or brewing), everyone learns it.
+- **Party news feed.** Top-left messages like "Eoin reached level 20", "Eoin learned Fireball", "Eoin entered Bleak Falls Barrow" or "Eoin cleared Bleak Falls Barrow".
+- **Catch-up.** When someone loads in or turns up in your world, they receive everyone's quest progress, keys, map discoveries and ingredient knowledge.
 
 > **Status: experimental.** Built for a private group and not yet tested in-game. Back up your saves.
 
@@ -39,6 +43,8 @@ TogetherSync listens for the game's own quest-stage, quest-start and item-pickup
 
 - **Quest scripts run on every machine.** When a stage is set, its script fragment runs for every player. Usually that's what you want (everyone gets the reward), but some quests move NPCs or start scenes and can misbehave in multiplayer. Add those to `sBlocklist` in the ini, or fix them with `setstage` in the console.
 - **NPC dialogue and scenes still belong to the party leader's world** in Skyrim Together. Non-leaders can now progress quests, but other players might not see the conversation play out.
+- Unlocks reach other players when they next load the area containing that door or chest. Unlocks from before you installed TogetherSync (or from a session you missed) aren't caught up.
+- Every toggle is in `TogetherSync.ini`, so you can switch off anything your group doesn't like.
 - Quests started by the game's Story Manager (some radiant quests) can't always be started remotely. Their stages still sync once they're running.
 - STRPM is in beta, and every Skyrim Together update may need a new STRPM version before this works again.
 

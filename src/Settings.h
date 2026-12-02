@@ -10,6 +10,16 @@ namespace TS
 		bool syncKeys{ true };
 		bool catchUpOnJoin{ true };
 		bool showNotifications{ true };
+		bool syncMapMarkers{ true };
+		bool syncLocks{ true };
+		bool syncAlchemy{ true };
+
+		// [NewsFeed]
+		bool newsFeed{ true };
+		bool newsLevels{ true };
+		bool newsSpells{ true };
+		bool newsLocations{ true };
+		bool newsCleared{ true };
 
 		// [Quests]
 		// When false, a remote stage lower than our current stage is ignored, so a late
