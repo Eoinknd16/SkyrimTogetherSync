@@ -16,10 +16,16 @@ namespace TS
 
 		// [NewsFeed]
 		bool newsFeed{ true };
-		bool newsLevels{ true };
+		bool newsLevels{ false };  // Skyrim Together already announces level-ups
 		bool newsSpells{ true };
 		bool newsLocations{ true };
 		bool newsCleared{ true };
+
+		// [NameTags]
+		bool  nameTags{ true };
+		bool  nameTagDistance{ true };
+		float nameTagMaxMeters{ 0.0f };  // 0 = unlimited
+		int   nameTagFontSize{ 20 };
 
 		// [Quests]
 		// When false, a remote stage lower than our current stage is ignored, so a late

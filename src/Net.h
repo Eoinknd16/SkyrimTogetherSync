@@ -24,5 +24,8 @@ namespace TS::Net
 	void OnPeerJoined(std::function<void()> a_callback);
 
 	// Sends to every other player. Returns false if STRPM is missing or not connected.
-	bool Broadcast(const char* a_channel, std::string_view a_payload);
+	bool Broadcast(const char* a_channel, std::string_view a_payload, std::uint32_t a_flags = STRPM::kReliable | STRPM::kOrdered);
+
+	// FormID of the local stand-in actor Skyrim Together uses for a remote player, or 0.
+	RE::FormID ResolveProxy(STRPM::ConnectionID a_player);
 }
