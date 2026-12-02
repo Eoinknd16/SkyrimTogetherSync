@@ -1,0 +1,70 @@
+# TogetherSync
+
+An SKSE plugin for **Skyrim Together Reborn** that lets the whole party share progress, not just the party leader.
+
+- **Shared quests.** When anyone picks up a quest, advances it or completes it, everyone else's journal does the same.
+- **Shared keys.** When anyone picks up a key, everyone gets a copy, so any locked door one of you can open, all of you can.
+- **Catch-up.** When someone loads in or turns up in your world, they receive everyone's quest progress and keys.
+
+> **Status: experimental.** Built for a private group and not yet tested in-game. Back up your saves.
+
+## Requirements (everyone in the party)
+
+| | Version |
+|---|---|
+| Skyrim Special Edition (Steam) | 1.7.104 (1.6.1170 should also work) |
+| SKSE64 | 2.3.x for 1.7.104 |
+| Address Library for SKSE Plugins | the 1.7.104 version |
+| Skyrim Together Reborn | 1.8.4 |
+| [STR Plugin Messaging API](https://www.nexusmods.com/skyrimspecialedition/mods/188907) | 0.10.1+ (pick the 1.7.104 variant in the installer) |
+
+Whoever hosts the Skyrim Together **server** must also install STRPM's server relay (the "Client + Server" or "Server Files Only" option in its installer). Without it, nothing gets through.
+
+## Install
+
+1. Download `TogetherSync.zip` from the [Releases](../../releases) page (or the latest build artifact under Actions).
+2. Install it with your mod manager (MO2 / Vortex) like any other mod, or copy its `Data` folder into your Skyrim folder.
+3. Everyone uses the same `TogetherSync.ini` (in `Data/SKSE/Plugins`).
+
+## How it works
+
+TogetherSync listens for the game's own quest-stage, quest-start and item-pickup events. When something happens on your machine, it sends a small message to the other players through STR Plugin Messaging API, which rides on the existing Skyrim Together connection. The other players' games then set the same quest stage, or add the same key, locally.
+
+- Only journal quests are shared (Main, guilds, Daedric, side quests, Misc). Hidden system and radiant controller quests are never touched.
+- Quests only move **forward**. A stage lower than the one you're already on is ignored, and completed quests are left alone.
+- A change applied from someone else is never re-sent, so messages can't bounce around in a loop.
+- Forms are identified by plugin name + local FormID, so everyone needs the same mods (which Skyrim Together requires anyway).
+
+## Known limitations
+
+- **Quest scripts run on every machine.** When a stage is set, its script fragment runs for every player. Usually that's what you want (everyone gets the reward), but some quests move NPCs or start scenes and can misbehave in multiplayer. Add those to `sBlocklist` in the ini, or fix them with `setstage` in the console.
+- **NPC dialogue and scenes still belong to the party leader's world** in Skyrim Together. Non-leaders can now progress quests, but other players might not see the conversation play out.
+- Quests started by the game's Story Manager (some radiant quests) can't always be started remotely. Their stages still sync once they're running.
+- STRPM is in beta, and every Skyrim Together update may need a new STRPM version before this works again.
+
+## Logs
+
+`Documents/My Games/Skyrim Special Edition/SKSE/TogetherSync.log` lists every shared and applied change. Please include it with any bug report.
+
+## Building
+
+GitHub Actions builds every push (see `.github/workflows/build.yml`). To build locally on Windows you need Visual Studio 2022 (C++ workload), CMake 3.25+, Ninja and vcpkg (`VCPKG_ROOT` set):
+
+```powershell
+git clone --recursive https://github.com/Eoinknd16/TogetherSync
+cd TogetherSync
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
+  -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+cmake --build build
+```
+
+The ready-to-install files land in `dist/Data/SKSE/Plugins`.
+
+## Credits and license
+
+- [CommonLibSSE-NG](https://github.com/alandtse/CommonLibSSE-NG) (GPL-3.0-or-later), which TogetherSync is built on.
+- [STR Plugin Messaging API](https://github.com/Caelvanost/STRPluginMessagingAPI) by Caelvanost. TogetherSync calls its public interface at runtime but doesn't include any of its code. Install it separately.
+- [Skyrim Together Reborn](https://www.nexusmods.com/skyrimspecialedition/mods/69993) by the Together Team.
+
+TogetherSync is licensed under GPL-3.0-or-later (see `LICENSE`).

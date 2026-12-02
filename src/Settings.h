@@ -1,0 +1,36 @@
+#pragma once
+
+namespace TS
+{
+	struct Settings
+	{
+		// [General]
+		bool syncQuests{ true };
+		bool syncQuestStarts{ true };
+		bool syncKeys{ true };
+		bool catchUpOnJoin{ true };
+		bool showNotifications{ true };
+
+		// [Quests]
+		// When false, a remote stage lower than our current stage is ignored, so a late
+		// or out-of-order message can't roll a quest backwards.
+		bool allowLowerStages{ false };
+		// Quests of type "None" are hidden system/radiant controller quests. They start
+		// and stop constantly and must never be forced on other players.
+		bool includeMiscQuests{ true };
+		// Editor IDs that are never sent or applied (lower-case).
+		std::unordered_set<std::string> questBlocklist;
+
+		// [Keys]
+		// Editor IDs of keys that are never shared (lower-case).
+		std::unordered_set<std::string> keyBlocklist;
+
+		static Settings& Get() noexcept
+		{
+			static Settings singleton;
+			return singleton;
+		}
+
+		void Load();
+	};
+}
