@@ -42,7 +42,9 @@ target_include_directories(${PROJECT_NAME} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/
 target_precompile_headers(${PROJECT_NAME} PRIVATE include/PCH.h)
 
 if(MSVC)
-	target_compile_options(${PROJECT_NAME} PRIVATE /permissive- /utf-8 /Zc:preprocessor)
+	target_compile_options(${PROJECT_NAME} PRIVATE /permissive- /utf-8 /Zc:preprocessor /Zi)
+	# Ship a .pdb with release builds so crash loggers can name our functions.
+	target_link_options(${PROJECT_NAME} PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)
 endif()
 
 # Lay out a ready-to-install mod folder: dist/Data/SKSE/Plugins/{TogetherSync.dll,.pdb,.ini}
