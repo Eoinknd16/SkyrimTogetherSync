@@ -74,6 +74,11 @@ namespace TS
 		newsLocations = ReadBool(path, L"NewsFeed", L"bLocations", newsLocations);
 		newsCleared = ReadBool(path, L"NewsFeed", L"bCleared", newsCleared);
 
+		nameTags = ReadBool(path, L"NameTags", L"bEnabled", nameTags);
+		nameTagDistance = ReadBool(path, L"NameTags", L"bShowDistance", nameTagDistance);
+		nameTagMaxMeters = static_cast<float>(GetPrivateProfileIntW(L"NameTags", L"iMaxDistanceMeters", static_cast<int>(nameTagMaxMeters), path.c_str()));
+		nameTagFontSize = std::clamp(static_cast<int>(GetPrivateProfileIntW(L"NameTags", L"iFontSize", nameTagFontSize, path.c_str())), 10, 48);
+
 		allowLowerStages = ReadBool(path, L"Quests", L"bAllowLowerStages", allowLowerStages);
 		includeMiscQuests = ReadBool(path, L"Quests", L"bIncludeMiscQuests", includeMiscQuests);
 		questBlocklist = ReadList(path, L"Quests", L"sBlocklist");
@@ -87,5 +92,6 @@ namespace TS
 		SKSE::log::info(
 			"Settings: map={} locks={} alchemy={} news={} (levels={} spells={} locations={} cleared={})",
 			syncMapMarkers, syncLocks, syncAlchemy, newsFeed, newsLevels, newsSpells, newsLocations, newsCleared);
+		SKSE::log::info("Settings: nameTags={} distance={} maxMeters={} fontSize={}", nameTags, nameTagDistance, nameTagMaxMeters, nameTagFontSize);
 	}
 }

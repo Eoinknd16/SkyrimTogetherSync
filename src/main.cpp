@@ -1,4 +1,5 @@
 #include "KeySync.h"
+#include "NameTags.h"
 #include "NewsFeed.h"
 #include "Net.h"
 #include "Notify.h"
@@ -53,6 +54,7 @@ namespace
 			TS::KeySync::Install();
 			TS::WorldSync::Install();
 			TS::NewsFeed::Install();
+			TS::NameTags::Install();
 			// When another player's character appears in our world, send them our progress.
 			TS::Net::OnPeerJoined([]() {
 				SKSE::GetTaskInterface()->AddTask([]() {

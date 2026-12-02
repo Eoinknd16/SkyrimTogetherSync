@@ -207,7 +207,21 @@ namespace TS::Net
 		g_peerCallbacks.push_back(std::move(a_callback));
 	}
 
-	bool Broadcast(const char* a_channel, std::string_view a_payload)
+	RE::FormID ResolveProxy(STRPM::ConnectionID a_player)
+	{
+		const STRPM::ResolverInterface* resolver = nullptr;
+		{
+			std::scoped_lock lock(g_lock);
+			resolver = g_resolver;
+		}
+		STRPM::ProxyFormID formID = 0;
+		if (resolver && resolver->resolve(a_player, &formID) == STRPM::Result::kOk) {
+			return formID;
+		}
+		return 0;
+	}
+
+	bool Broadcast(const char* a_channel, std::string_view a_payload, std::uint32_t a_flags)
 	{
 		const STRPM::MessagingInterface* api = nullptr;
 		{
@@ -222,7 +236,7 @@ namespace TS::Net
 			return false;
 		}
 		const STRPM::Target target{ STRPM::TargetKind::kAllPlayers, 0, nullptr };
-		const auto result = api->send(a_channel, target, a_payload.data(), a_payload.size(), STRPM::kReliable | STRPM::kOrdered);
+		const auto result = api->send(a_channel, target, a_payload.data(), a_payload.size(), a_flags);
 		if (result != STRPM::Result::kOk) {
 			SKSE::log::debug("Send on {} failed: {}", a_channel, STRPM::ToString(result));
 			return false;

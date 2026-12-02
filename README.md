@@ -7,7 +7,8 @@ An SKSE plugin for **Skyrim Together Reborn** that lets the whole party share pr
 - **Shared map discoveries.** When anyone discovers a location, it's added to everyone's map with fast travel.
 - **Shared lockpicking.** When anyone picks or unlocks a door or chest, it unlocks for everyone.
 - **Shared alchemy knowledge.** When anyone learns an ingredient effect (eating or brewing), everyone learns it.
-- **Party news feed.** Top-left messages like "Eoin reached level 20", "Eoin learned Fireball", "Eoin entered Bleak Falls Barrow" or "Eoin cleared Bleak Falls Barrow".
+- **Party news feed.** Top-left messages like "Eoin learned Fireball", "Eoin entered Bleak Falls Barrow" or "Eoin cleared Bleak Falls Barrow". (Level-ups are off by default because Skyrim Together already announces them.)
+- **Name tags.** Party members' names float above their heads, with distance, at any range: through walls and beyond the loaded area, whenever you're in the same worldspace or interior.
 - **Catch-up.** When someone loads in or turns up in your world, they receive everyone's quest progress, keys, map discoveries and ingredient knowledge.
 
 > **Status: experimental.** Built for a private group and not yet tested in-game. Back up your saves.
@@ -44,6 +45,7 @@ TogetherSync listens for the game's own quest-stage, quest-start and item-pickup
 - **Quest scripts run on every machine.** When a stage is set, its script fragment runs for every player. Usually that's what you want (everyone gets the reward), but some quests move NPCs or start scenes and can misbehave in multiplayer. Add those to `sBlocklist` in the ini, or fix them with `setstage` in the console.
 - **NPC dialogue and scenes still belong to the party leader's world** in Skyrim Together. Non-leaders can now progress quests, but other players might not see the conversation play out.
 - Unlocks reach other players when they next load the area containing that door or chest. Unlocks from before you installed TogetherSync (or from a session you missed) aren't caught up.
+- Name tags only show for players in the same worldspace (e.g. both outdoors in Skyrim) or the same interior. Tags of players far away come from position updates sent four times a second, so they move in small steps until that player's character is nearby.
 - Every toggle is in `TogetherSync.ini`, so you can switch off anything your group doesn't like.
 - Quests started by the game's Story Manager (some radiant quests) can't always be started remotely. Their stages still sync once they're running.
 - STRPM is in beta, and every Skyrim Together update may need a new STRPM version before this works again.
