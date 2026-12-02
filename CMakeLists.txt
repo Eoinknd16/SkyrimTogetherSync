@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TogetherSync
-	VERSION 0.1.0
+	VERSION 0.2.0
 	LANGUAGES CXX
 )
 
@@ -29,6 +29,8 @@ set(SOURCES
 	src/QuestSync.cpp
 	src/KeySync.cpp
 	src/Settings.cpp
+	src/WorldSync.cpp
+	src/NewsFeed.cpp
 )
 
 add_commonlibsse_plugin(${PROJECT_NAME}

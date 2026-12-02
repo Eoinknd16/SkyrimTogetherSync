@@ -1,9 +1,11 @@
 #include "KeySync.h"
+#include "NewsFeed.h"
 #include "Net.h"
 #include "Notify.h"
 #include "QuestSync.h"
 #include "Settings.h"
 #include "State.h"
+#include "WorldSync.h"
 
 #include <spdlog/sinks/basic_file_sink.h>
 
@@ -27,6 +29,8 @@ namespace
 	void OnGameReady()
 	{
 		TS::State::inGame = true;
+		TS::WorldSync::OnGameReady();
+		TS::NewsFeed::OnGameReady();
 		if (!TS::Net::TryInit()) {
 			TS::Notify("TogetherSync: STR Plugin Messaging API not found - sharing is off");
 			return;
@@ -34,8 +38,10 @@ namespace
 		// Ask the rest of the party for their quests and keys, and share ours.
 		TS::QuestSync::SendHello();
 		TS::KeySync::SendHello();
+		TS::WorldSync::SendHello();
 		TS::QuestSync::BroadcastSnapshot();
 		TS::KeySync::BroadcastSnapshot();
+		TS::WorldSync::BroadcastSnapshot();
 	}
 
 	void OnSKSEMessage(SKSE::MessagingInterface::Message* a_msg)
@@ -45,11 +51,14 @@ namespace
 			TS::Settings::Get().Load();
 			TS::QuestSync::Install();
 			TS::KeySync::Install();
+			TS::WorldSync::Install();
+			TS::NewsFeed::Install();
 			// When another player's character appears in our world, send them our progress.
 			TS::Net::OnPeerJoined([]() {
 				SKSE::GetTaskInterface()->AddTask([]() {
 					TS::QuestSync::BroadcastSnapshot();
 					TS::KeySync::BroadcastSnapshot();
+					TS::WorldSync::BroadcastSnapshot();
 				});
 			});
 			TS::Net::TryInit();
