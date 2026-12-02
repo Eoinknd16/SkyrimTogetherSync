@@ -3,7 +3,9 @@ name: Build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*", "V*"]
+  release:
+    types: [published]
   pull_request:
   workflow_dispatch:
 
