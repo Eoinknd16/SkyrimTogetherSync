@@ -27,6 +27,10 @@ namespace TS
 		float nameTagMaxMeters{ 0.0f };  // 0 = unlimited
 		int   nameTagFontSize{ 20 };
 
+		// [PartyChest]
+		bool partyChest{ true };
+		int  partyChestKey{ 0x41 };  // F7 (DirectInput scan code)
+
 		// [Quests]
 		// When false, a remote stage lower than our current stage is ignored, so a late
 		// or out-of-order message can't roll a quest backwards.
