@@ -1,6 +1,7 @@
 #include "KeySync.h"
 #include "NameTags.h"
 #include "NewsFeed.h"
+#include "PartyChest.h"
 #include "Net.h"
 #include "Notify.h"
 #include "QuestSync.h"
@@ -32,6 +33,7 @@ namespace
 		TS::State::inGame = true;
 		TS::WorldSync::OnGameReady();
 		TS::NewsFeed::OnGameReady();
+		TS::PartyChest::OnGameReady();
 		if (!TS::Net::TryInit()) {
 			TS::Notify("TogetherSync: STR Plugin Messaging API not found - sharing is off");
 			return;
@@ -40,9 +42,11 @@ namespace
 		TS::QuestSync::SendHello();
 		TS::KeySync::SendHello();
 		TS::WorldSync::SendHello();
+		TS::PartyChest::SendHello();
 		TS::QuestSync::BroadcastSnapshot();
 		TS::KeySync::BroadcastSnapshot();
 		TS::WorldSync::BroadcastSnapshot();
+		TS::PartyChest::BroadcastSnapshot();
 	}
 
 	void OnSKSEMessage(SKSE::MessagingInterface::Message* a_msg)
@@ -55,12 +59,14 @@ namespace
 			TS::WorldSync::Install();
 			TS::NewsFeed::Install();
 			TS::NameTags::Install();
+			TS::PartyChest::Install();
 			// When another player's character appears in our world, send them our progress.
 			TS::Net::OnPeerJoined([]() {
 				SKSE::GetTaskInterface()->AddTask([]() {
 					TS::QuestSync::BroadcastSnapshot();
 					TS::KeySync::BroadcastSnapshot();
 					TS::WorldSync::BroadcastSnapshot();
+					TS::PartyChest::BroadcastSnapshot();
 				});
 			});
 			TS::Net::TryInit();
@@ -83,6 +89,8 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	SetupLog();
 	SKSE::Init(a_skse);
 	SKSE::log::info("TogetherSync {} loading on Skyrim {}", SKSE::PluginDeclaration::GetSingleton()->GetVersion().string("."), a_skse->RuntimeVersion().string("."));
+
+	TS::PartyChest::RegisterSerialization();
 
 	if (!SKSE::GetMessagingInterface()->RegisterListener(OnSKSEMessage)) {
 		SKSE::log::critical("Could not register SKSE message listener");
