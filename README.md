@@ -6,6 +6,7 @@ An SKSE plugin for **Skyrim Together Reborn** that lets the whole party share pr
 - **Shared keys.** When anyone picks up a key, everyone gets a copy, so any locked door one of you can open, all of you can.
 - **Shared map discoveries.** When anyone discovers a location, it's added to everyone's map with fast travel.
 - **Shared lockpicking.** When anyone picks or unlocks a door or chest, it unlocks for everyone.
+- **Shared words of power.** When anyone learns a word at a word wall, everyone learns it. Unlocking it with dragon souls stays personal.
 - **Shared alchemy knowledge.** When anyone learns an ingredient effect (eating or brewing), everyone learns it.
 - **Party news feed.** Top-left messages like "Eoin learned Fireball", "Eoin entered Bleak Falls Barrow" or "Eoin cleared Bleak Falls Barrow". (Level-ups are off by default because Skyrim Together already announces them.)
 - **Name tags.** Party members' names float above their heads, with distance, at any range: through walls and beyond the loaded area, whenever you're in the same worldspace or interior.

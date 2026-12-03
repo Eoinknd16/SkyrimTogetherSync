@@ -13,6 +13,7 @@ namespace TS
 		bool syncMapMarkers{ true };
 		bool syncLocks{ true };
 		bool syncAlchemy{ true };
+		bool syncWords{ true };
 
 		// [NewsFeed]
 		bool newsFeed{ true };

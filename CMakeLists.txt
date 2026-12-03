@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TogetherSync
-	VERSION 0.4.0
+	VERSION 0.5.0
 	LANGUAGES CXX
 )
 
@@ -33,6 +33,7 @@ set(SOURCES
 	src/NewsFeed.cpp
 	src/NameTags.cpp
 	src/PartyChest.cpp
+	src/WordSync.cpp
 )
 
 add_commonlibsse_plugin(${PROJECT_NAME}
