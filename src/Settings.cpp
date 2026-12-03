@@ -68,6 +68,7 @@ namespace TS
 		syncLocks = ReadBool(path, L"General", L"bSyncLocks", syncLocks);
 		syncAlchemy = ReadBool(path, L"General", L"bSyncAlchemy", syncAlchemy);
 		syncWords = ReadBool(path, L"General", L"bSyncWordsOfPower", syncWords);
+		syncHouses = ReadBool(path, L"General", L"bShareHouses", syncHouses);
 
 		newsFeed = ReadBool(path, L"NewsFeed", L"bEnabled", newsFeed);
 		newsLevels = ReadBool(path, L"NewsFeed", L"bLevels", newsLevels);
@@ -93,8 +94,8 @@ namespace TS
 			syncQuests, syncQuestStarts, syncKeys, catchUpOnJoin, showNotifications,
 			allowLowerStages, includeMiscQuests, questBlocklist.size(), keyBlocklist.size());
 		SKSE::log::info(
-			"Settings: words={} map={} locks={} alchemy={} news={} (levels={} spells={} locations={} cleared={})",
-			syncWords, syncMapMarkers, syncLocks, syncAlchemy, newsFeed, newsLevels, newsSpells, newsLocations, newsCleared);
+			"Settings: words={} houses={} map={} locks={} alchemy={} news={} (levels={} spells={} locations={} cleared={})",
+			syncWords, syncHouses, syncMapMarkers, syncLocks, syncAlchemy, newsFeed, newsLevels, newsSpells, newsLocations, newsCleared);
 		SKSE::log::info("Settings: nameTags={} distance={} maxMeters={} fontSize={}", nameTags, nameTagDistance, nameTagMaxMeters, nameTagFontSize);
 		SKSE::log::info("Settings: partyChest={} hotkey={}", partyChest, partyChestKey);
 	}

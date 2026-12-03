@@ -25,7 +25,6 @@ namespace TS::PartyChest
 	namespace
 	{
 		constexpr char          kChannel[] = "togethersync.chest.v1";
-		constexpr std::uint32_t kRecordType = 'CHST';
 		constexpr std::uint32_t kRecordVersion = 1;
 		constexpr auto          kClaimTimeout = std::chrono::minutes(10);
 
@@ -386,71 +385,59 @@ namespace TS::PartyChest
 				return std::ranges::any_of(kMenus, [ui](std::string_view a_menu) { return ui->IsMenuOpen(a_menu); });
 			}
 		};
+	}
 
-		// ---- save game ----
+	// ---- save game (called from Serialization.cpp) ----
 
-		void OnSave(SKSE::SerializationInterface* a_intfc)
-		{
-			Contents contents;
-			{
-				std::scoped_lock lock(g_lock);
-				contents = g_contents;
-			}
-			if (!a_intfc->OpenRecord(kRecordType, kRecordVersion)) {
-				return;
-			}
-			a_intfc->WriteRecordData(contents.version);
-			a_intfc->WriteRecordData(static_cast<std::uint32_t>(contents.items.size()));
-			for (const auto& [key, count] : contents.items) {
-				const auto len = static_cast<std::uint16_t>(key.size());
-				a_intfc->WriteRecordData(len);
-				a_intfc->WriteRecordData(key.data(), len);
-				a_intfc->WriteRecordData(count);
-			}
-		}
-
-		void OnLoad(SKSE::SerializationInterface* a_intfc)
-		{
-			std::uint32_t type{}, version{}, length{};
-			while (a_intfc->GetNextRecordInfo(type, version, length)) {
-				if (type != kRecordType || version != kRecordVersion) {
-					continue;
-				}
-				Contents      contents;
-				std::uint32_t size{};
-				a_intfc->ReadRecordData(contents.version);
-				a_intfc->ReadRecordData(size);
-				for (std::uint32_t i = 0; i < size; ++i) {
-					std::uint16_t len{};
-					a_intfc->ReadRecordData(len);
-					std::string key(len, '\0');
-					a_intfc->ReadRecordData(key.data(), len);
-					std::int32_t count{};
-					a_intfc->ReadRecordData(count);
-					if (count > 0) {
-						contents.items[key] = count;
-					}
-				}
-				std::scoped_lock lock(g_lock);
-				g_contents = std::move(contents);
-			}
-		}
-
-		void OnRevert(SKSE::SerializationInterface*)
+	void Save(SKSE::SerializationInterface* a_intfc)
+	{
+		Contents contents;
 		{
 			std::scoped_lock lock(g_lock);
-			g_contents = {};
-			g_holder = 0;
+			contents = g_contents;
+		}
+		if (!a_intfc->OpenRecord(kRecordType, kRecordVersion)) {
+			return;
+		}
+		a_intfc->WriteRecordData(contents.version);
+		a_intfc->WriteRecordData(static_cast<std::uint32_t>(contents.items.size()));
+		for (const auto& [key, count] : contents.items) {
+			const auto len = static_cast<std::uint16_t>(key.size());
+			a_intfc->WriteRecordData(len);
+			a_intfc->WriteRecordData(key.data(), len);
+			a_intfc->WriteRecordData(count);
 		}
 	}
 
-	void RegisterSerialization()
+	void Load(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version)
 	{
-		auto* serialization = SKSE::GetSerializationInterface();
-		serialization->SetUniqueID('TSYN');
-		serialization->SetSaveCallback(OnSave);
-		serialization->SetLoadCallback(OnLoad);
-		serialization->SetRevertCallback(OnRevert);
+		if (a_version != kRecordVersion) {
+			return;
+		}
+		Contents      contents;
+		std::uint32_t size{};
+		a_intfc->ReadRecordData(contents.version);
+		a_intfc->ReadRecordData(size);
+		for (std::uint32_t i = 0; i < size; ++i) {
+			std::uint16_t len{};
+			a_intfc->ReadRecordData(len);
+			std::string key(len, '\0');
+			a_intfc->ReadRecordData(key.data(), len);
+			std::int32_t count{};
+			a_intfc->ReadRecordData(count);
+			if (count > 0) {
+				contents.items[key] = count;
+			}
+		}
+		std::scoped_lock lock(g_lock);
+		g_contents = std::move(contents);
+	}
+
+	void Revert()
+	{
+		std::scoped_lock lock(g_lock);
+		g_contents = {};
+		g_holder = 0;
 	}
 
 	void Install()

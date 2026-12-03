@@ -1,3 +1,4 @@
+#include "HouseSync.h"
 #include "KeySync.h"
 #include "NameTags.h"
 #include "NewsFeed.h"
@@ -5,6 +6,7 @@
 #include "Net.h"
 #include "Notify.h"
 #include "QuestSync.h"
+#include "Serialization.h"
 #include "Settings.h"
 #include "State.h"
 #include "WorldSync.h"
@@ -17,6 +19,7 @@ namespace TS
 	void OnFrame()
 	{
 		WordSync::Tick();
+		HouseSync::Tick();
 	}
 }
 
@@ -44,6 +47,7 @@ namespace
 		TS::NewsFeed::OnGameReady();
 		TS::PartyChest::OnGameReady();
 		TS::WordSync::OnGameReady();
+		TS::HouseSync::OnGameReady();
 		if (!TS::Net::TryInit()) {
 			TS::Notify("TogetherSync: STR Plugin Messaging API not found - sharing is off");
 			return;
@@ -54,11 +58,13 @@ namespace
 		TS::WorldSync::SendHello();
 		TS::PartyChest::SendHello();
 		TS::WordSync::SendHello();
+		TS::HouseSync::SendHello();
 		TS::QuestSync::BroadcastSnapshot();
 		TS::KeySync::BroadcastSnapshot();
 		TS::WorldSync::BroadcastSnapshot();
 		TS::PartyChest::BroadcastSnapshot();
 		TS::WordSync::BroadcastSnapshot();
+		TS::HouseSync::BroadcastSnapshot();
 	}
 
 	void OnSKSEMessage(SKSE::MessagingInterface::Message* a_msg)
@@ -73,6 +79,7 @@ namespace
 			TS::NameTags::Install();
 			TS::PartyChest::Install();
 			TS::WordSync::Install();
+			TS::HouseSync::Install();
 			// When another player's character appears in our world, send them our progress.
 			TS::Net::OnPeerJoined([]() {
 				SKSE::GetTaskInterface()->AddTask([]() {
@@ -81,6 +88,7 @@ namespace
 					TS::WorldSync::BroadcastSnapshot();
 					TS::PartyChest::BroadcastSnapshot();
 					TS::WordSync::BroadcastSnapshot();
+					TS::HouseSync::BroadcastSnapshot();
 				});
 			});
 			TS::Net::TryInit();
@@ -104,7 +112,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	SKSE::Init(a_skse);
 	SKSE::log::info("TogetherSync {} loading on Skyrim {}", SKSE::PluginDeclaration::GetSingleton()->GetVersion().string("."), a_skse->RuntimeVersion().string("."));
 
-	TS::PartyChest::RegisterSerialization();
+	TS::Serialization::Register();
 
 	if (!SKSE::GetMessagingInterface()->RegisterListener(OnSKSEMessage)) {
 		SKSE::log::critical("Could not register SKSE message listener");
