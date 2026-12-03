@@ -1,4 +1,5 @@
 #include "HouseSync.h"
+#include "ItemSync.h"
 #include "KeySync.h"
 #include "NameTags.h"
 #include "NewsFeed.h"
@@ -20,6 +21,7 @@ namespace TS
 	{
 		WordSync::Tick();
 		HouseSync::Tick();
+		ItemSync::Tick();
 	}
 }
 
@@ -48,6 +50,7 @@ namespace
 		TS::PartyChest::OnGameReady();
 		TS::WordSync::OnGameReady();
 		TS::HouseSync::OnGameReady();
+		TS::ItemSync::OnGameReady();
 		if (!TS::Net::TryInit()) {
 			TS::Notify("TogetherSync: STR Plugin Messaging API not found - sharing is off");
 			return;
@@ -59,12 +62,14 @@ namespace
 		TS::PartyChest::SendHello();
 		TS::WordSync::SendHello();
 		TS::HouseSync::SendHello();
+		TS::ItemSync::SendHello();
 		TS::QuestSync::BroadcastSnapshot();
 		TS::KeySync::BroadcastSnapshot();
 		TS::WorldSync::BroadcastSnapshot();
 		TS::PartyChest::BroadcastSnapshot();
 		TS::WordSync::BroadcastSnapshot();
 		TS::HouseSync::BroadcastSnapshot();
+		TS::ItemSync::BroadcastSnapshot();
 	}
 
 	void OnSKSEMessage(SKSE::MessagingInterface::Message* a_msg)
@@ -80,6 +85,7 @@ namespace
 			TS::PartyChest::Install();
 			TS::WordSync::Install();
 			TS::HouseSync::Install();
+			TS::ItemSync::Install();
 			// When another player's character appears in our world, send them our progress.
 			TS::Net::OnPeerJoined([]() {
 				SKSE::GetTaskInterface()->AddTask([]() {
@@ -89,6 +95,7 @@ namespace
 					TS::PartyChest::BroadcastSnapshot();
 					TS::WordSync::BroadcastSnapshot();
 					TS::HouseSync::BroadcastSnapshot();
+					TS::ItemSync::BroadcastSnapshot();
 				});
 			});
 			TS::Net::TryInit();

@@ -1,6 +1,7 @@
 #include "Serialization.h"
 
 #include "HouseSync.h"
+#include "ItemSync.h"
 #include "PartyChest.h"
 
 namespace TS::Serialization
@@ -11,6 +12,7 @@ namespace TS::Serialization
 		{
 			PartyChest::Save(a_intfc);
 			HouseSync::Save(a_intfc);
+			ItemSync::Save(a_intfc);
 		}
 
 		void OnLoad(SKSE::SerializationInterface* a_intfc)
@@ -24,6 +26,9 @@ namespace TS::Serialization
 				case HouseSync::kRecordType:
 					HouseSync::Load(a_intfc, version);
 					break;
+				case ItemSync::kRecordType:
+					ItemSync::Load(a_intfc, version);
+					break;
 				default:
 					SKSE::log::warn("Unknown save record {:08X}", type);
 					break;
@@ -35,6 +40,7 @@ namespace TS::Serialization
 		{
 			PartyChest::Revert();
 			HouseSync::Revert();
+			ItemSync::Revert();
 		}
 	}
 
