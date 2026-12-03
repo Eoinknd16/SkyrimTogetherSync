@@ -15,6 +15,8 @@ namespace TS
 		bool syncAlchemy{ true };
 		bool syncWords{ true };
 		bool syncHouses{ true };
+		bool syncItems{ true };
+		bool syncMovedObjects{ true };
 
 		// [NewsFeed]
 		bool newsFeed{ true };

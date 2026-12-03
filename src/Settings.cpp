@@ -69,6 +69,8 @@ namespace TS
 		syncAlchemy = ReadBool(path, L"General", L"bSyncAlchemy", syncAlchemy);
 		syncWords = ReadBool(path, L"General", L"bSyncWordsOfPower", syncWords);
 		syncHouses = ReadBool(path, L"General", L"bShareHouses", syncHouses);
+		syncItems = ReadBool(path, L"WorldItems", L"bSyncPickupsAndDrops", syncItems);
+		syncMovedObjects = ReadBool(path, L"WorldItems", L"bSyncMovedObjects", syncMovedObjects);
 
 		newsFeed = ReadBool(path, L"NewsFeed", L"bEnabled", newsFeed);
 		newsLevels = ReadBool(path, L"NewsFeed", L"bLevels", newsLevels);
@@ -98,5 +100,6 @@ namespace TS
 			syncWords, syncHouses, syncMapMarkers, syncLocks, syncAlchemy, newsFeed, newsLevels, newsSpells, newsLocations, newsCleared);
 		SKSE::log::info("Settings: nameTags={} distance={} maxMeters={} fontSize={}", nameTags, nameTagDistance, nameTagMaxMeters, nameTagFontSize);
 		SKSE::log::info("Settings: partyChest={} hotkey={}", partyChest, partyChestKey);
+		SKSE::log::info("Settings: items={} movedObjects={}", syncItems, syncMovedObjects);
 	}
 }
