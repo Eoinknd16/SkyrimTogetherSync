@@ -6,3 +6,9 @@ namespace TS::State
 	// ignored before that so nothing touches quests or inventory at the main menu.
 	inline std::atomic_bool inGame{ false };
 }
+
+namespace TS
+{
+	// Runs once per frame on the game thread while the HUD is up (see NameTags).
+	void OnFrame();
+}

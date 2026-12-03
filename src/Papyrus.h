@@ -25,3 +25,19 @@ namespace TS::Papyrus
 		return vm->DispatchMethodCall(handle, RE::BSFixedString("ObjectReference"), RE::BSFixedString(a_function), args, callback);
 	}
 }
+
+namespace TS::Papyrus
+{
+	// Calls a global script function such as Game.TeachWord. Game thread only.
+	template <class... Args>
+	bool CallGlobal(std::string_view a_class, std::string_view a_function, Args... a_args)
+	{
+		auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+		if (!vm) {
+			return false;
+		}
+		RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> callback;
+		auto* args = RE::MakeFunctionArguments(std::move(a_args)...);
+		return vm->DispatchStaticCall(RE::BSFixedString(a_class), RE::BSFixedString(a_function), args, callback);
+	}
+}

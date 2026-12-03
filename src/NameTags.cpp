@@ -265,6 +265,7 @@ namespace TS::NameTags
 			{
 				_AdvanceMovie(a_this, a_interval, a_currentTime);
 				try {
+					TS::OnFrame();
 					if (State::inGame && Settings::Get().nameTags) {
 						SendPosition();
 					}
