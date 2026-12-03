@@ -6,6 +6,7 @@ An SKSE plugin for **Skyrim Together Reborn** that lets the whole party share pr
 - **Shared keys.** When anyone picks up a key, everyone gets a copy, so any locked door one of you can open, all of you can.
 - **Shared map discoveries.** When anyone discovers a location, it's added to everyone's map with fast travel.
 - **Shared lockpicking.** When anyone picks or unlocks a door or chest, it unlocks for everyone.
+- **Shared homes.** If anyone owns a house, everyone's copy has the same furniture and upgrades and counts as theirs, so nothing inside is stolen. Copies merge: owners only ever gain furniture from each other.
 - **Shared words of power.** When anyone learns a word at a word wall, everyone learns it. Unlocking it with dragon souls stays personal.
 - **Shared alchemy knowledge.** When anyone learns an ingredient effect (eating or brewing), everyone learns it.
 - **Party news feed.** Top-left messages like "Eoin learned Fireball", "Eoin entered Bleak Falls Barrow" or "Eoin cleared Bleak Falls Barrow". (Level-ups are off by default because Skyrim Together already announces them.)
@@ -49,6 +50,7 @@ TogetherSync listens for the game's own quest-stage, quest-start and item-pickup
 - Unlocks reach other players when they next load the area containing that door or chest. Unlocks from before you installed TogetherSync (or from a session you missed) aren't caught up.
 - Name tags only show for players in the same worldspace (e.g. both outdoors in Skyrim) or the same interior. Tags of players far away come from position updates sent four times a second, so they move in small steps until that player's character is nearby.
 - Party chest: only one player can have it open at a time. Enchanted, tempered, renamed or poisoned items and player-made potions can't go in (they're handed back), because only the base item would carry over. The chest is kept in each player's save; if saves disagree, the most recently changed copy wins.
+- Shared homes cover interior houses (Breezehome, Honeyside, Proudspire Manor, etc.) and the inside of Hearthfire homes. Hearthfire exteriors built on the land aren't shared yet. A house's state is shared when its owner is inside it, so the owner needs to visit once after an upgrade.
 - Every toggle is in `TogetherSync.ini`, so you can switch off anything your group doesn't like.
 - Quests started by the game's Story Manager (some radiant quests) can't always be started remotely. Their stages still sync once they're running.
 - STRPM is in beta, and every Skyrim Together update may need a new STRPM version before this works again.

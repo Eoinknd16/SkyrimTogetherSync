@@ -14,6 +14,7 @@ namespace TS
 		bool syncLocks{ true };
 		bool syncAlchemy{ true };
 		bool syncWords{ true };
+		bool syncHouses{ true };
 
 		// [NewsFeed]
 		bool newsFeed{ true };

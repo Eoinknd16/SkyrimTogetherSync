@@ -4,8 +4,12 @@
 // everyone can take out.
 namespace TS::PartyChest
 {
-	// Call from SKSEPluginLoad (registers save-game callbacks).
-	void RegisterSerialization();
+	inline constexpr std::uint32_t kRecordType = 'CHST';
+
+	// Save-game record (see Serialization.cpp).
+	void Save(SKSE::SerializationInterface* a_intfc);
+	void Load(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version);
+	void Revert();
 
 	// Call once after kDataLoaded.
 	void Install();
