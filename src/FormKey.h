@@ -12,21 +12,59 @@ namespace TS
 
 		[[nodiscard]] static std::optional<FormKey> From(const RE::TESForm* a_form)
 		{
-			if (!a_form) {
+			return a_form ? FromID(a_form->GetFormID()) : std::nullopt;
+		}
+
+		// The plugin that *added* a form is encoded in its FormID: the top byte is the
+		// load-order index (0xFE = light plugin, whose index is the next 12 bits). Don't
+		// use TESForm::GetFile(0) for this: for a form another mod has edited it can
+		// return the editing mod, which gives a key nobody else can resolve.
+		[[nodiscard]] static std::optional<FormKey> FromID(RE::FormID a_id)
+		{
+			auto* handler = RE::TESDataHandler::GetSingleton();
+			if (!handler) {
 				return std::nullopt;
 			}
-			const auto* file = a_form->GetFile(0);
-			if (!file) {
-				return std::nullopt;  // runtime-created form, not shareable
+			const auto top = static_cast<std::uint8_t>(a_id >> 24);
+			if (top == 0xFF) {
+				return std::nullopt;  // created at runtime, exists only in this game
 			}
-			return FormKey{ std::string(file->GetFilename()), a_form->GetLocalFormID() };
+			const RE::TESFile* file = nullptr;
+			RE::FormID         local = 0;
+			if (top == 0xFE) {
+				file = handler->LookupLoadedLightModByIndex(static_cast<std::uint16_t>((a_id >> 12) & 0xFFF));
+				local = a_id & 0xFFF;
+			} else {
+				file = handler->LookupLoadedModByIndex(top);
+				local = a_id & 0xFFFFFF;
+			}
+			if (!file) {
+				return std::nullopt;
+			}
+			return FormKey{ std::string(file->GetFilename()), local };
 		}
 
 		template <class T>
 		[[nodiscard]] T* Resolve() const
 		{
 			auto* handler = RE::TESDataHandler::GetSingleton();
-			return handler ? handler->LookupForm<T>(localID, file) : nullptr;
+			if (!handler) {
+				return nullptr;
+			}
+			if (auto* form = handler->LookupForm<T>(localID, file)) {
+				return form;
+			}
+			// Keys written by TogetherSync 0.1-0.7 could name the mod that *edited* a form
+			// instead of the one that added it. For those, the "local" ID is usually the
+			// form's complete ID, so try it directly.
+			// Only when the named mod is loaded: a correct key for a loaded mod always resolves,
+			// so a failure here means an old-style key, not a missing mod.
+			if (localID > 0xFFF && handler->LookupModByName(file)) {
+				if (auto* form = RE::TESForm::LookupByID<T>(localID)) {
+					return form;
+				}
+			}
+			return nullptr;
 		}
 
 		[[nodiscard]] std::string ToString() const

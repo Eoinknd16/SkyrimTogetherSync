@@ -43,6 +43,9 @@ namespace TS::PartyChest
 		std::chrono::steady_clock::time_point g_holderSince{};
 
 		RE::ObjectRefHandle g_openChest;  // our temporary container while open
+		// Entries we couldn't put in the temporary container (e.g. a mod we don't have).
+		// They're carried over untouched so closing the chest never deletes them.
+		std::map<std::string, std::int32_t> g_unplaced;
 		RE::TESObjectCONT*  g_chestBase{ nullptr };
 
 		// ---- helpers ----
@@ -193,11 +196,13 @@ namespace TS::PartyChest
 				std::scoped_lock lock(g_lock);
 				contents = g_contents;
 			}
+			g_unplaced.clear();
 			for (const auto& [key, count] : contents.items) {
 				if (auto* item = ResolveItem(key)) {
 					chest->AddObjectToContainer(item, nullptr, count, nullptr);
 				} else {
 					SKSE::log::warn("Party chest item {} isn't in your load order; keeping it in the list", key);
+					g_unplaced[key] += count;
 				}
 			}
 
@@ -263,6 +268,10 @@ namespace TS::PartyChest
 					chest->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, list, player);
 				}
 			}
+			for (const auto& [key, count] : g_unplaced) {
+				after.items[key] += count;
+			}
+			g_unplaced.clear();
 			if (!giveBack.empty()) {
 				Notify("Enchanted, improved or player-made items can't go in the party chest - returned to you");
 			}
