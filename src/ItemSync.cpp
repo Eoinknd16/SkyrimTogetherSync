@@ -1,6 +1,7 @@
 #include "ItemSync.h"
 
 #include "FormKey.h"
+#include "ItemCodec.h"
 #include "Net.h"
 #include "Notify.h"
 #include "Papyrus.h"
@@ -17,7 +18,7 @@
 // Wire format on channel "togethersync.items.v1":
 //   TAKE|<plugin>|<refHex>                 a placed item was picked up
 //   TAKEID|<id>                            a shared dropped item was picked up
-//   DROP|<id>|<plugin>|<itemHex>|<count>|<place>|<x>|<y>|<z>|<ax>|<ay>|<az>
+//   DROP|<id>|<item key: 2 fields, see ItemCodec.h>|<count>|<place>|<x>|<y>|<z>|<ax>|<ay>|<az>
 //   MOVE|<plugin>|<refHex>|<x>|<y>|<z>|<ax>|<ay>|<az>      (angles in radians)
 //   MOVEID|<id>|<x>|<y>|<z>|<ax>|<ay>|<az>
 //   TAKES\n<plugin>|<refHex>\n...          catch-up: placed items already taken
@@ -135,13 +136,6 @@ namespace TS::ItemSync
 			return id;
 		}
 
-		bool HasUniqueData(RE::TESObjectREFR* a_ref)
-		{
-			using T = RE::ExtraDataType;
-			auto& list = a_ref->extraList;
-			return list.HasType(T::kEnchantment) || list.HasType(T::kHealth) || list.HasType(T::kTextDisplayData) || list.HasType(T::kPoison);
-		}
-
 		void RemoveFromWorld(RE::TESObjectREFR* a_ref)
 		{
 			if (a_ref && !a_ref->IsDeleted()) {
@@ -163,8 +157,8 @@ namespace TS::ItemSync
 		bool SpawnCopy(std::uint64_t a_id, const std::vector<std::string_view>& a_f)
 		{
 			// DROP|id|plugin|itemHex|count|place(3 fields)|x|y|z|ax|ay|az
-			const auto itemKey = FormKey::Parse(a_f[2], a_f[3]);
-			auto*      item = itemKey ? itemKey->Resolve<RE::TESBoundObject>() : nullptr;
+			const auto itemKey = std::format("{}|{}", a_f[2], a_f[3]);
+			auto*      item = ItemCodec::DecodeBase(itemKey);
 			std::int32_t count{ 1 };
 			std::from_chars(a_f[4].data(), a_f[4].data() + a_f[4].size(), count);
 			const auto t = ParseTransform(a_f, 8);
@@ -179,12 +173,14 @@ namespace TS::ItemSync
 			if (count > 1) {
 				copy->extraList.SetCount(static_cast<std::uint16_t>(std::min(count, 65535)));
 			}
+			// Enchantment, improvement, custom name, poison...
+			ItemCodec::ApplyExtras(itemKey, item, copy->extraList);
 			// Positioned before its 3D loads, so it simply appears where it landed.
 			copy->SetPosition(t->pos.x, t->pos.y, t->pos.z + 2.0f);
 			copy->SetAngle(t->angle);
 
 			std::scoped_lock lock(g_lock);
-			g_items[a_id] = SharedItem{ copy->GetFormID(), false, itemKey->ToString(), count,
+			g_items[a_id] = SharedItem{ copy->GetFormID(), false, itemKey, count,
 				std::format("{}|{}|{}", a_f[5], a_f[6], a_f[7]) };
 			g_byRef[copy->GetFormID()] = a_id;
 			return true;
@@ -426,9 +422,9 @@ namespace TS::ItemSync
 				if (!ref || !base) {
 					return;
 				}
-				if (HasUniqueData(ref.get()) || !FormKey::From(base)) {
-					// Enchanted/improved/player-made items would arrive as plain copies; keep them local.
-					SKSE::log::info("Not sharing drop of {}: unique item", FormName(base));
+				auto itemKey = ItemCodec::Encode(base, &ref->extraList);
+				if (itemKey.empty()) {
+					SKSE::log::info("Not sharing drop of {}: can't be described", FormName(base));
 					return;
 				}
 				const auto id = NewID();
@@ -439,7 +435,7 @@ namespace TS::ItemSync
 				s.since = std::chrono::steady_clock::now();
 				s.lastPos = ref->GetPosition();
 				std::scoped_lock lock(g_lock);
-				g_items[id] = SharedItem{ ref->GetFormID(), true, FormKey::From(base)->ToString(), std::max(1, a_count), {} };
+				g_items[id] = SharedItem{ ref->GetFormID(), true, std::move(itemKey), std::max(1, a_count), {} };
 				g_byRef[ref->GetFormID()] = id;
 				g_settling.push_back(std::move(s));
 			}
