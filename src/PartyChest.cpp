@@ -6,19 +6,24 @@
 #include "Settings.h"
 #include "State.h"
 
-// The chest's contents are a simple list of (item, count), kept in every player's
-// SKSE co-save and synced with a version number: the newest version wins.
-//
-// Wire format on channel "togethersync.chest.v1":
-//   SET|<version>\n<plugin>|<localFormIdHex>|<count>\n...   full contents after a change
-//   CLAIM                                                   sender opened the chest
-//   RELEASE                                                 sender closed it
-//   HELLO                                                   sender loaded in; send SET
+// The chest's contents are a list of (item, count), kept in every player's SKSE
+// co-save. Anyone can open it at any time, including several players at once.
 //
 // Opening: a hidden, temporary container is spawned at the player, filled from the
-// list and activated, which shows the normal container menu. When the menu closes,
-// its contents become the new list, and the temporary container is deleted.
-// Only one player can have the chest open at a time.
+// list and activated, which shows the normal container menu.
+//
+// Every individual move in or out of that container is sent immediately as a
+// change ("+2 Iron Ingot", "-1 Steel Sword"). Everyone applies each change to their
+// list exactly once, and to their own temporary container if they have the chest
+// open right now, so open chests update live. Because changes are added up rather
+// than whole lists being overwritten, people using the chest at the same time don't
+// undo each other. The one thing that can't be prevented is two players taking the
+// very last of an item within a fraction of a second of each other.
+//
+// Wire format on channel "togethersync.chest.v1":
+//   OP|<opId>|<plugin>|<itemHex>|<+/-count>    one change
+//   SET|<version>\n<plugin>|<itemHex>|<count>\n...   full list, for catch-up only
+//   HELLO                                      sender loaded in; send SET
 
 namespace TS::PartyChest
 {
@@ -26,29 +31,42 @@ namespace TS::PartyChest
 	{
 		constexpr char          kChannel[] = "togethersync.chest.v1";
 		constexpr std::uint32_t kRecordVersion = 1;
-		constexpr auto          kClaimTimeout = std::chrono::minutes(10);
 
 		struct Contents
 		{
-			std::uint64_t                 version{ 0 };
+			// Number of changes applied so far. Everyone applies the same changes, so a
+			// higher number means a more up-to-date list (used only for catch-up).
+			std::uint64_t                       version{ 0 };
 			std::map<std::string, std::int32_t> items;  // FormKey string -> count
 		};
 
-		std::mutex g_lock;
-		Contents   g_contents;
+		std::mutex               g_lock;
+		Contents                 g_contents;
+		std::set<std::uint64_t>  g_seenOps;
 
-		// Who has the chest open right now (another player), if anyone.
-		STRPM::ConnectionID                   g_holder{ 0 };
-		std::string                           g_holderName;
-		std::chrono::steady_clock::time_point g_holderSince{};
-
-		RE::ObjectRefHandle g_openChest;  // our temporary container while open
-		// Entries we couldn't put in the temporary container (e.g. a mod we don't have).
-		// They're carried over untouched so closing the chest never deletes them.
-		std::map<std::string, std::int32_t> g_unplaced;
+		RE::ObjectRefHandle g_openChest;   // our temporary container while open
+		RE::FormID          g_openChestID{ 0 };
 		RE::TESObjectCONT*  g_chestBase{ nullptr };
+		// Only moves between the chest and the player's own inventory count as the
+		// player's. Filling the chest or applying someone else's change moves items
+		// to/from "nowhere", so those events are ignored automatically. The one case that
+		// looks like a player move is handing back a unique item, so those are expected.
+		constexpr RE::FormID                     kPlayerID = 0x14;
+		std::mutex                               g_expectLock;
+		std::multiset<std::pair<RE::FormID, std::int32_t>> g_expectedReturns;
 
 		// ---- helpers ----
+
+		std::uint64_t NewOpID()
+		{
+			static std::mt19937_64 rng{ std::random_device{}() ^
+										static_cast<std::uint64_t>(std::chrono::steady_clock::now().time_since_epoch().count()) };
+			std::uint64_t id = 0;
+			while (id == 0) {
+				id = rng();
+			}
+			return id;
+		}
 
 		std::string Serialize(const Contents& a_contents)
 		{
@@ -59,10 +77,9 @@ namespace TS::PartyChest
 			return out;
 		}
 
-		std::optional<Contents> Parse(std::string_view a_payload)
+		std::optional<Contents> ParseSet(std::string_view a_payload)
 		{
-			const auto firstLine = a_payload.substr(0, a_payload.find('\n'));
-			const auto header = SplitFields(firstLine);
+			const auto header = SplitFields(a_payload.substr(0, a_payload.find('\n')));
 			Contents   result;
 			if (header.size() < 2 || header[0] != "SET" ||
 				std::from_chars(header[1].data(), header[1].data() + header[1].size(), result.version).ec != std::errc{}) {
@@ -73,7 +90,7 @@ namespace TS::PartyChest
 				const auto end = a_payload.find('\n', start + 1);
 				const auto line = a_payload.substr(start + 1, end == std::string_view::npos ? std::string_view::npos : end - start - 1);
 				start = end;
-				const auto fields = SplitFields(line);
+				const auto   fields = SplitFields(line);
 				std::int32_t count{};
 				if (fields.size() < 3 || std::from_chars(fields[2].data(), fields[2].data() + fields[2].size(), count).ec != std::errc{} || count <= 0) {
 					continue;
@@ -90,61 +107,10 @@ namespace TS::PartyChest
 			return key ? key->Resolve<RE::TESBoundObject>() : nullptr;
 		}
 
-		std::string ItemName(const std::string& a_key)
+		std::string Describe(const std::string& a_key, std::int32_t a_count)
 		{
-			return FormName(ResolveItem(a_key));
-		}
-
-		// "put Iron Sword x2, Gold x100 in" / "took ... from" summary for notifications.
-		std::string DescribeChange(const Contents& a_before, const Contents& a_after)
-		{
-			std::vector<std::string> added, removed;
-			std::set<std::string>    keys;
-			for (const auto& [k, v] : a_before.items) {
-				keys.insert(k);
-			}
-			for (const auto& [k, v] : a_after.items) {
-				keys.insert(k);
-			}
-			for (const auto& key : keys) {
-				const auto before = a_before.items.contains(key) ? a_before.items.at(key) : 0;
-				const auto after = a_after.items.contains(key) ? a_after.items.at(key) : 0;
-				if (after == before) {
-					continue;
-				}
-				const auto n = std::abs(after - before);
-				auto       text = n > 1 ? std::format("{} x{}", ItemName(key), n) : ItemName(key);
-				(after > before ? added : removed).push_back(std::move(text));
-			}
-			const auto join = [](const std::vector<std::string>& a_items) {
-				std::string out;
-				for (std::size_t i = 0; i < a_items.size() && i < 3; ++i) {
-					out += (i ? ", " : "") + a_items[i];
-				}
-				if (a_items.size() > 3) {
-					out += std::format(" and {} more", a_items.size() - 3);
-				}
-				return out;
-			};
-			std::string text;
-			if (!added.empty()) {
-				text = std::format("put {} in", join(added));
-			}
-			if (!removed.empty()) {
-				text += std::format("{}took {} from", text.empty() ? "" : " and ", join(removed));
-			}
-			return text;
-		}
-
-		bool SomeoneElseHasIt(std::string& a_name)
-		{
-			std::scoped_lock lock(g_lock);
-			if (g_holder == 0 || std::chrono::steady_clock::now() - g_holderSince > kClaimTimeout) {
-				g_holder = 0;
-				return false;
-			}
-			a_name = g_holderName;
-			return true;
+			const auto name = FormName(ResolveItem(a_key));
+			return a_count > 1 ? std::format("{} x{}", name, a_count) : name;
 		}
 
 		// Extra data that a base-item copy would lose: enchantments, tempering, custom names, poison.
@@ -153,6 +119,62 @@ namespace TS::PartyChest
 			using T = RE::ExtraDataType;
 			return a_list && (a_list->HasType(T::kEnchantment) || a_list->HasType(T::kHealth) ||
 								 a_list->HasType(T::kTextDisplayData) || a_list->HasType(T::kPoison));
+		}
+
+		RE::TESObjectREFR* OpenChest()
+		{
+			auto ref = g_openChest.get();
+			return ref ? ref.get() : nullptr;
+		}
+
+		void RefreshMenu()
+		{
+			if (auto* queue = RE::UIMessageQueue::GetSingleton()) {
+				queue->AddMessage(RE::BSFixedString(RE::ContainerMenu::MENU_NAME), RE::UI_MESSAGE_TYPE::kUpdate, nullptr);
+			}
+		}
+
+		// Applies one change to the list (and our open chest). Returns false if already seen.
+		bool ApplyOp(std::uint64_t a_op, const std::string& a_key, std::int32_t a_delta, bool a_toOpenChest)
+		{
+			{
+				std::scoped_lock lock(g_lock);
+				if (!g_seenOps.insert(a_op).second) {
+					return false;
+				}
+				auto& count = g_contents.items[a_key];
+				count = std::max(0, count + a_delta);
+				if (count == 0) {
+					g_contents.items.erase(a_key);
+				}
+				++g_contents.version;
+			}
+			if (a_toOpenChest) {
+				auto* chest = OpenChest();
+				auto* item = chest ? ResolveItem(a_key) : nullptr;
+				if (chest && item) {
+					if (a_delta > 0) {
+						chest->AddObjectToContainer(item, nullptr, a_delta, nullptr);
+					} else {
+						const auto counts = chest->GetInventoryCounts([item](RE::TESBoundObject& a_obj) { return &a_obj == item; });
+						const auto have = counts.contains(item) ? counts.at(item) : 0;
+						const auto remove = std::min(have, -a_delta);
+						if (remove > 0) {
+							chest->RemoveItem(item, remove, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+						}
+					}
+					RefreshMenu();
+				}
+			}
+			return true;
+		}
+
+		void SendOp(const std::string& a_key, std::int32_t a_delta)
+		{
+			const auto id = NewOpID();
+			ApplyOp(id, a_key, a_delta, false);  // our container already reflects it
+			Net::Broadcast(kChannel, std::format("OP|{}|{}|{:+}", id, a_key, a_delta));
+			SKSE::log::info("Party chest: {} {}", a_delta > 0 ? "put in" : "took out", Describe(a_key, std::abs(a_delta)));
 		}
 
 		// ---- opening and closing ----
@@ -176,41 +198,32 @@ namespace TS::PartyChest
 			if (!player || g_openChest) {
 				return;
 			}
-			if (std::string holder; SomeoneElseHasIt(holder)) {
-				Notify(std::format("{} is using the party chest", DisplayName(holder)));
-				return;
-			}
 			auto* base = ChestBase();
-			if (!base) {
-				Notify("TogetherSync: couldn't create the party chest");
-				return;
-			}
-			auto chest = player->PlaceObjectAtMe(base, false);
+			auto  chest = base ? player->PlaceObjectAtMe(base, false) : nullptr;
 			if (!chest) {
 				Notify("TogetherSync: couldn't create the party chest");
 				return;
 			}
 
-			Contents contents;
+			std::map<std::string, std::int32_t> items;
 			{
 				std::scoped_lock lock(g_lock);
-				contents = g_contents;
+				items = g_contents.items;
 			}
-			g_unplaced.clear();
-			for (const auto& [key, count] : contents.items) {
+			for (const auto& [key, count] : items) {
 				if (auto* item = ResolveItem(key)) {
 					chest->AddObjectToContainer(item, nullptr, count, nullptr);
 				} else {
-					SKSE::log::warn("Party chest item {} isn't in your load order; keeping it in the list", key);
-					g_unplaced[key] += count;
+					// Stays in the list untouched; it just can't be shown in this game.
+					SKSE::log::warn("Party chest item {} isn't in your load order", key);
 				}
 			}
 
 			g_openChest = chest->CreateRefHandle();
-			Net::Broadcast(kChannel, "CLAIM");
+			g_openChestID = chest->GetFormID();
 			// Give the new reference a frame to settle before opening it.
 			SKSE::GetTaskInterface()->AddTask([handle = g_openChest]() {
-				auto ref = handle.get();
+				auto  ref = handle.get();
 				auto* player = RE::PlayerCharacter::GetSingleton();
 				if (ref && player) {
 					ref->ActivateRef(player, 0, nullptr, 0, false);
@@ -222,75 +235,60 @@ namespace TS::PartyChest
 		{
 			auto chest = g_openChest.get();
 			g_openChest.reset();
-			if (!chest) {
-				Net::Broadcast(kChannel, "RELEASE");
+			g_openChestID = 0;
+			if (chest) {
+				// Everything was already sent move by move; the container just goes away.
+				chest->Disable();
+				chest->SetDelete(true);
+			}
+		}
+
+		// The player moved something into the chest: check it can be shared, then send it.
+		void OnDeposit(RE::FormID a_baseID, std::int32_t a_count)
+		{
+			auto* chest = OpenChest();
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			auto* item = RE::TESForm::LookupByID<RE::TESBoundObject>(a_baseID);
+			if (!chest || !player || !item || a_count <= 0) {
 				return;
 			}
-			auto* player = RE::PlayerCharacter::GetSingleton();
+			const auto key = FormKey::From(item);
 
-			Contents before;
-			{
-				std::scoped_lock lock(g_lock);
-				before = g_contents;
-			}
-
-			// Items that can't be stored as a plain copy go back to the player.
-			std::vector<std::tuple<RE::TESBoundObject*, std::int32_t, RE::ExtraDataList*>> giveBack;
-			Contents                                                                      after;
-			after.version = before.version + 1;
-			for (auto& [item, data] : chest->GetInventory()) {
+			// Hand back anything a plain copy would ruin (and player-made items, which
+			// other games don't have at all).
+			std::int32_t returned = 0;
+			std::vector<std::pair<std::int32_t, RE::ExtraDataList*>> giveBack;
+			for (auto& [obj, data] : chest->GetInventory([item](RE::TESBoundObject& a_obj) { return &a_obj == item; })) {
 				auto& [count, entry] = data;
-				if (!item || count <= 0) {
+				if (!key) {
+					giveBack.emplace_back(count, nullptr);
 					continue;
 				}
-				std::int32_t keep = count;
 				if (entry && entry->extraLists) {
 					for (auto* list : *entry->extraLists) {
 						if (HasUniqueData(list)) {
-							const auto n = std::max(1, list->GetCount());
-							giveBack.emplace_back(item, n, list);
-							keep -= n;
+							giveBack.emplace_back(std::max(1, list->GetCount()), list);
 						}
 					}
 				}
-				auto key = FormKey::From(item);
-				if (!key) {
-					// Player-made potions/poisons/enchanted gear are runtime forms other games don't have.
-					giveBack.emplace_back(item, keep, nullptr);
-					keep = 0;
-				}
-				if (keep > 0) {
-					after.items[key->ToString()] += keep;
-				}
 			}
-			if (player) {
-				for (auto& [item, count, list] : giveBack) {
-					chest->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, list, player);
-				}
-			}
-			for (const auto& [key, count] : g_unplaced) {
-				after.items[key] += count;
-			}
-			g_unplaced.clear();
 			if (!giveBack.empty()) {
+					for (auto& [count, list] : giveBack) {
+					{
+						std::scoped_lock lock(g_expectLock);
+						g_expectedReturns.emplace(item->GetFormID(), count);
+					}
+					chest->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, list, player);
+					returned += count;
+				}
+					RefreshMenu();
 				Notify("Enchanted, improved or player-made items can't go in the party chest - returned to you");
 			}
 
-			chest->Disable();
-			chest->SetDelete(true);
-
-			if (after.items == before.items) {
-				Net::Broadcast(kChannel, "RELEASE");
-				return;
+			const auto shared = a_count - returned;
+			if (key && shared > 0) {
+				SendOp(key->ToString(), shared);
 			}
-			{
-				std::scoped_lock lock(g_lock);
-				after.version = std::max(after.version, g_contents.version + 1);
-				g_contents = after;
-			}
-			Net::Broadcast(kChannel, Serialize(after));
-			Net::Broadcast(kChannel, "RELEASE");
-			SKSE::log::info("Party chest changed: {}", DescribeChange(before, after));
 		}
 
 		// ---- network ----
@@ -304,42 +302,49 @@ namespace TS::PartyChest
 				const std::string_view payload = in.payload;
 				if (payload == "HELLO") {
 					BroadcastSnapshot();
-				} else if (payload == "CLAIM") {
-					std::scoped_lock lock(g_lock);
-					g_holder = in.sender;
-					g_holderName = in.senderName;
-					g_holderSince = std::chrono::steady_clock::now();
-				} else if (payload == "RELEASE") {
-					std::scoped_lock lock(g_lock);
-					if (g_holder == in.sender) {
-						g_holder = 0;
-					}
-				} else if (payload.starts_with("SET|")) {
-					auto incoming = Parse(payload);
-					if (!incoming) {
+				} else if (payload.starts_with("OP|")) {
+					// OP|id|plugin|hex|delta
+					const auto    f = SplitFields(payload);
+					std::uint64_t id{};
+					std::int32_t  delta{};
+					if (f.size() < 5 || std::from_chars(f[1].data(), f[1].data() + f[1].size(), id).ec != std::errc{}) {
 						return;
 					}
-					Contents before;
-					{
-						std::scoped_lock lock(g_lock);
-						if (incoming->version <= g_contents.version) {
-							return;
-						}
-						before = g_contents;
-						g_contents = *incoming;
+					auto deltaText = f[4];
+					if (!deltaText.empty() && deltaText.front() == '+') {
+						deltaText.remove_prefix(1);
 					}
-					if (const auto change = DescribeChange(before, *incoming); !change.empty()) {
-						Notify(std::format("{} {} the party chest", DisplayName(in.senderName), change));
+					if (std::from_chars(deltaText.data(), deltaText.data() + deltaText.size(), delta).ec != std::errc{} || delta == 0) {
+						return;
+					}
+					const auto key = std::format("{}|{}", f[2], f[3]);
+					if (ApplyOp(id, key, delta, true)) {
+						Notify(std::format("{} {} {} the party chest", DisplayName(in.senderName),
+							delta > 0 ? "put" : "took", Describe(key, std::abs(delta)) + (delta > 0 ? " in" : " from")));
+					}
+				} else if (payload.starts_with("SET|")) {
+					// Catch-up only: adopt a list that has seen more changes than ours,
+					// unless someone (us) has the chest open right now.
+					auto incoming = ParseSet(payload);
+					if (!incoming || g_openChest) {
+						return;
+					}
+					std::scoped_lock lock(g_lock);
+					if (incoming->version > g_contents.version) {
+						g_contents = std::move(*incoming);
+						SKSE::log::info("Party chest caught up from {} (version {})", DisplayName(in.senderName), g_contents.version);
 					}
 				}
+				// CLAIM / RELEASE from TogetherSync 0.4-0.7 are ignored: the chest no longer locks.
 			});
 		}
 
-		// ---- input and menus ----
+		// ---- input, menus and container moves ----
 
 		class EventSink final :
 			public RE::BSTEventSink<RE::InputEvent*>,
-			public RE::BSTEventSink<RE::MenuOpenCloseEvent>
+			public RE::BSTEventSink<RE::MenuOpenCloseEvent>,
+			public RE::BSTEventSink<RE::TESContainerChangedEvent>
 		{
 		public:
 			static EventSink* Get()
@@ -371,6 +376,35 @@ namespace TS::PartyChest
 			{
 				if (a_event && !a_event->opening && a_event->menuName == RE::ContainerMenu::MENU_NAME && g_openChest) {
 					SKSE::GetTaskInterface()->AddTask([]() { Close(); });
+				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent* a_event, RE::BSTEventSource<RE::TESContainerChangedEvent>*) override
+			{
+				const auto chestID = g_openChestID;
+				if (!a_event || chestID == 0 || a_event->itemCount <= 0) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				if (a_event->oldContainer == kPlayerID && a_event->newContainer == chestID) {
+					const auto base = a_event->baseObj;
+					const auto count = a_event->itemCount;
+					SKSE::GetTaskInterface()->AddTask([base, count]() { OnDeposit(base, count); });
+				} else if (a_event->oldContainer == chestID && a_event->newContainer == kPlayerID) {
+					const auto base = a_event->baseObj;
+					const auto count = a_event->itemCount;
+					{
+						std::scoped_lock lock(g_expectLock);
+						if (auto it = g_expectedReturns.find({ base, count }); it != g_expectedReturns.end()) {
+							g_expectedReturns.erase(it);  // a unique item we handed back, not a take
+							return RE::BSEventNotifyControl::kContinue;
+						}
+					}
+					SKSE::GetTaskInterface()->AddTask([base, count]() {
+						if (auto key = FormKey::FromID(base)) {
+							SendOp(key->ToString(), -count);
+						}
+					});
 				}
 				return RE::BSEventNotifyControl::kContinue;
 			}
@@ -446,26 +480,28 @@ namespace TS::PartyChest
 	{
 		std::scoped_lock lock(g_lock);
 		g_contents = {};
-		g_holder = 0;
+		g_seenOps.clear();
 	}
 
 	void Install()
 	{
 		Net::RegisterChannel(kChannel, &OnMessage);
 		if (auto* input = RE::BSInputDeviceManager::GetSingleton()) {
-			input->AddEventSink(EventSink::Get());
+			input->AddEventSink<RE::InputEvent*>(EventSink::Get());
 		}
 		if (auto* ui = RE::UI::GetSingleton()) {
 			ui->AddEventSink<RE::MenuOpenCloseEvent>(EventSink::Get());
 		}
+		RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESContainerChangedEvent>(EventSink::Get());
 		SKSE::log::info("Party chest installed (hotkey scan code {})", Settings::Get().partyChestKey);
 	}
 
 	void OnGameReady()
 	{
 		g_openChest.reset();
-		std::scoped_lock lock(g_lock);
-		g_holder = 0;
+		g_openChestID = 0;
+		std::scoped_lock lock(g_expectLock);
+		g_expectedReturns.clear();
 	}
 
 	void SendHello()
