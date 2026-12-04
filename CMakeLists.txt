@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TogetherSync
-	VERSION 0.8.0
+	VERSION 0.9.0
 	LANGUAGES CXX
 )
 
@@ -36,6 +36,7 @@ set(SOURCES
 	src/WordSync.cpp
 	src/HouseSync.cpp
 	src/ItemSync.cpp
+	src/ItemCodec.cpp
 	src/Serialization.cpp
 )
 
