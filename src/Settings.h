@@ -2,6 +2,9 @@
 
 namespace TS
 {
+	// The house-owner menu option meaning "no owner: everyone's houses merge".
+	inline constexpr char kEveryone[] = "Everyone (merge)";
+
 	struct Settings
 	{
 		// [General]
@@ -31,6 +34,19 @@ namespace TS
 		float nameTagMaxMeters{ 0.0f };  // 0 = unlimited
 		int   nameTagFontSize{ 20 };
 
+		// [PartyHUD]
+		bool partyHud{ true };
+		int  partyHudFontSize{ 16 };
+
+		// [Pings]
+		bool pings{ true };
+		int  pingKey{ 0x42 };  // F8
+
+		// [Houses]
+		// Whose houses everyone's houses copy. Empty = everyone's houses merge.
+		std::string  houseOwner;
+		std::int64_t houseOwnerChanged{ 0 };  // when it was last chosen (unix seconds), newest wins
+
 		// [PartyChest]
 		bool partyChest{ true };
 		int  partyChestKey{ 0x41 };  // F7 (DirectInput scan code)
@@ -55,6 +71,12 @@ namespace TS
 			return singleton;
 		}
 
+		// Reads every settings file (see Settings.cpp for the order).
 		void Load();
+		// Reloads if any settings file changed on disk (e.g. from the Esc menu). Returns true if so.
+		bool ReloadIfChanged();
+		// Writes one value to the menu's user settings file (Data/MCM/Settings/TogetherSync.ini).
+		static void WriteUser(const wchar_t* a_section, const wchar_t* a_key, const std::string& a_value);
+		static std::filesystem::path UserFile();
 	};
 }

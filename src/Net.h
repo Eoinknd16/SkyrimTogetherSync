@@ -26,6 +26,15 @@ namespace TS::Net
 	// Sends to every other player. Returns false if STRPM is missing or not connected.
 	bool Broadcast(const char* a_channel, std::string_view a_payload, std::uint32_t a_flags = STRPM::kReliable | STRPM::kOrdered);
 
+	// Our own name as the other players see it (Skyrim Together username), once known.
+	std::string OwnName();
+
+	// Names of party members we've heard from in the last minute (not including us).
+	std::vector<std::string> PartyNames();
+
+	// Learns OwnName(): sends a message to ourselves and reads back the name on it.
+	void DiscoverOwnName();
+
 	// FormID of the local stand-in actor Skyrim Together uses for a remote player, or 0.
 	RE::FormID ResolveProxy(STRPM::ConnectionID a_player);
 }

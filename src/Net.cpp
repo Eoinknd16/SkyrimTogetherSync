@@ -39,6 +39,10 @@ namespace TS::Net
 		std::vector<std::unique_ptr<Channel>>    g_channels;
 		std::vector<std::function<void()>>       g_peerCallbacks;
 		bool                                     g_resolverHooked{ false };
+		std::string                              g_ownName;
+		std::uint64_t                            g_whoAmINonce{ 0 };
+		std::map<STRPM::ConnectionID, std::pair<std::string, std::chrono::steady_clock::time_point>> g_seen;
+		constexpr char                           kMeChannel[] = "togethersync.me.v1";
 		bool                                     g_warnedMissing{ false };
 
 		HMODULE FindModule()
@@ -68,6 +72,21 @@ namespace TS::Net
 			in.payload.assign(static_cast<const char*>(a_message->data), a_message->size);
 			in.senderName = a_message->sender.displayName ? a_message->sender.displayName : "";
 			in.sender = a_message->sender.connectionID;
+			if (!in.senderName.empty()) {
+				std::scoped_lock lock(g_lock);
+				if (std::string_view(channel->name) == kMeChannel) {
+					// Our own WHOAMI coming back: the name on it is ours.
+					std::uint64_t nonce{};
+					const std::string_view text = in.payload;
+					if (text.starts_with("ME|") &&
+						std::from_chars(text.data() + 3, text.data() + text.size(), nonce).ec == std::errc{} && nonce == g_whoAmINonce) {
+						g_ownName = in.senderName;
+						SKSE::log::info("Our name in the party is '{}'", g_ownName);
+					}
+					return;
+				}
+				g_seen[in.sender] = { in.senderName, std::chrono::steady_clock::now() };
+			}
 			try {
 				channel->handler(std::move(in));
 			} catch (const std::exception& e) {
@@ -205,6 +224,46 @@ namespace TS::Net
 	{
 		std::scoped_lock lock(g_lock);
 		g_peerCallbacks.push_back(std::move(a_callback));
+	}
+
+	std::string OwnName()
+	{
+		{
+			std::scoped_lock lock(g_lock);
+			if (!g_ownName.empty()) {
+				return g_ownName;
+			}
+		}
+		auto* player = RE::PlayerCharacter::GetSingleton();
+		const char* name = player ? player->GetName() : nullptr;
+		return name ? name : "";
+	}
+
+	std::vector<std::string> PartyNames()
+	{
+		std::vector<std::string> names;
+		const auto               now = std::chrono::steady_clock::now();
+		std::scoped_lock         lock(g_lock);
+		for (const auto& [id, entry] : g_seen) {
+			if (now - entry.second < std::chrono::minutes(1) && entry.first != g_ownName &&
+				std::ranges::find(names, entry.first) == names.end()) {
+				names.push_back(entry.first);
+			}
+		}
+		return names;
+	}
+
+	void DiscoverOwnName()
+	{
+		std::uint64_t nonce = 0;
+		{
+			std::scoped_lock lock(g_lock);
+			if (!g_whoAmINonce) {
+				g_whoAmINonce = std::random_device{}() * 0x100000000ull + std::random_device{}() + 1;
+			}
+			nonce = g_whoAmINonce;
+		}
+		Broadcast(kMeChannel, std::format("ME|{}", nonce), STRPM::kReliable | STRPM::kAllowLoopback);
 	}
 
 	RE::FormID ResolveProxy(STRPM::ConnectionID a_player)

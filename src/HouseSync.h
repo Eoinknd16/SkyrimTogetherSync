@@ -14,6 +14,9 @@ namespace TS::HouseSync
 	void BroadcastSnapshot();
 	void SendHello();
 
+	// Call after settings were reloaded; shares a house-owner change made in the menu.
+	void OnSettingsReloaded();
+
 	// Save-game record (see Serialization.cpp).
 	void Save(SKSE::SerializationInterface* a_intfc);
 	void Load(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version);

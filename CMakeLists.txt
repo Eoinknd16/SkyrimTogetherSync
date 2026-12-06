@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TogetherSync
-	VERSION 0.9.0
+	VERSION 0.10.0
 	LANGUAGES CXX
 )
 
@@ -37,6 +37,7 @@ set(SOURCES
 	src/HouseSync.cpp
 	src/ItemSync.cpp
 	src/ItemCodec.cpp
+	src/PapyrusAPI.cpp
 	src/Serialization.cpp
 )
 
@@ -56,12 +57,15 @@ if(MSVC)
 	target_link_options(${PROJECT_NAME} PRIVATE /DEBUG:FULL /OPT:REF /OPT:ICF)
 endif()
 
-# Lay out a ready-to-install mod folder: dist/Data/SKSE/Plugins/{TogetherSync.dll,.pdb,.ini}
-set(DIST_PLUGINS "${CMAKE_CURRENT_SOURCE_DIR}/dist/Data/SKSE/Plugins")
+# Lay out a ready-to-install mod folder:
+#   dist/Data/SKSE/Plugins/TogetherSync.dll (+ .pdb)
+#   dist/Data/MCM/Config/TogetherSync/{config.json,settings.ini}
+# CI adds dist/Data/TogetherSync.esp (tools/make_esp.py) and dist/Data/Scripts/*.pex (papyrus/).
+set(DIST_DATA "${CMAKE_CURRENT_SOURCE_DIR}/dist/Data")
 add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
-	COMMAND "${CMAKE_COMMAND}" -E make_directory "${DIST_PLUGINS}"
-	COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${PROJECT_NAME}>" "${DIST_PLUGINS}"
-	COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_PDB_FILE:${PROJECT_NAME}>" "${DIST_PLUGINS}"
-	COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${CMAKE_CURRENT_SOURCE_DIR}/package/TogetherSync.ini" "${DIST_PLUGINS}"
+	COMMAND "${CMAKE_COMMAND}" -E make_directory "${DIST_DATA}/SKSE/Plugins"
+	COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${PROJECT_NAME}>" "${DIST_DATA}/SKSE/Plugins"
+	COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_PDB_FILE:${PROJECT_NAME}>" "${DIST_DATA}/SKSE/Plugins"
+	COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/package/MCM" "${DIST_DATA}/MCM"
 	VERBATIM
 )
