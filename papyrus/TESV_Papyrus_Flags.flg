@@ -4,7 +4,6 @@ Flag Hidden 0
 {
 	Script
 	Property
-	State
 }
 
 Flag Conditional 1

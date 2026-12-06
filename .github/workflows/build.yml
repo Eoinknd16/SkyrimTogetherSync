@@ -41,12 +41,16 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path out/Scripts | Out-Null
+          $root = (Get-Location).Path
+          Push-Location papyrus/source
           & $env:CAPRICA --game skyrim --ignorecwd `
-            --import papyrus/stubs --import papyrus/source `
-            --flags papyrus/TESV_Papyrus_Flags.flg `
-            --output out/Scripts `
-            papyrus/source/TogetherSync_MCM.psc papyrus/source/TogetherSync_Native.psc
-          if ($LASTEXITCODE -ne 0) { throw "Papyrus compile failed" }
+            --import "$root/papyrus/stubs" --import "$root/papyrus/source" `
+            --flags "$root/papyrus/TESV_Papyrus_Flags.flg" `
+            --output "$root/out/Scripts" `
+            TogetherSync_MCM.psc TogetherSync_Native.psc
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw "Papyrus compile failed" }
           Get-ChildItem out/Scripts
 
       - uses: actions/upload-artifact@v4
