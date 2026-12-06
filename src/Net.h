@@ -18,6 +18,9 @@ namespace TS::Net
 	bool TryInit();
 	[[nodiscard]] bool IsReady() noexcept;
 
+	// True only while we're actually connected to a Skyrim Together server.
+	[[nodiscard]] bool IsConnected() noexcept;
+
 	void RegisterChannel(const char* a_channel, Handler a_handler);
 
 	// Called (off the game thread) when another player's character appears in our world.
