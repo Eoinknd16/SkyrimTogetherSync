@@ -9,6 +9,7 @@ Record layouts follow xEdit's definitions (wbDefinitionsTES5.pas: QUST, VMAD).
 Usage: python make_esp.py <output path>
 """
 
+import os
 import struct
 import sys
 
@@ -96,5 +97,6 @@ def build():
 
 
 if __name__ == "__main__":
+    os.makedirs(os.path.dirname(os.path.abspath(sys.argv[1])), exist_ok=True)
     with open(sys.argv[1], "wb") as f:
         f.write(build())
