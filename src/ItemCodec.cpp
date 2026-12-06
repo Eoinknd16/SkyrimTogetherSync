@@ -177,6 +177,36 @@ namespace TS::ItemCodec
 			return enchantment;
 		}
 
+		// Every item that carries a player-made enchantment or poison holds one reference
+		// on it in the game's created-object manager. Extras we build ourselves have to take
+		// that reference too, or the game deletes the enchantment/poison when some other
+		// copy goes away (e.g. the temporary party chest) and the remaining copies point at
+		// freed memory - which corrupts saves and crashes menus later.
+		void AddEnchantmentRef(RE::EnchantmentItem* a_enchantment)
+		{
+			auto* manager = RE::BGSCreatedObjectManager::GetSingleton();
+			if (!manager || !a_enchantment || !a_enchantment->IsDynamicForm()) {
+				return;
+			}
+			RE::BSSpinLockGuard guard(manager->lock);
+			for (auto* list : { &manager->weaponEnchantments, &manager->armorEnchantments }) {
+				for (auto& data : *list) {
+					if (data.magicItem == a_enchantment) {
+						InterlockedIncrement(reinterpret_cast<volatile LONG*>(&data.refCount));
+						return;
+					}
+				}
+			}
+		}
+
+		void AddPoisonRef(RE::AlchemyItem* a_poison)
+		{
+			auto* manager = RE::BGSCreatedObjectManager::GetSingleton();
+			if (manager && a_poison && a_poison->IsDynamicForm()) {
+				manager->IncrementRef(a_poison);
+			}
+		}
+
 		bool HasRelevantExtras(RE::ExtraDataList* a_list)
 		{
 			using T = RE::ExtraDataType;
@@ -330,6 +360,7 @@ namespace TS::ItemCodec
 						removeOnUnequip = parts[2] == "1";
 					}
 					if (enchantment) {
+						AddEnchantmentRef(enchantment);
 						a_list.Add(new RE::ExtraEnchantment(enchantment, max, removeOnUnequip));
 					} else {
 						SKSE::log::warn("Couldn't recreate an enchantment for {}", FormName(a_base));
@@ -353,6 +384,7 @@ namespace TS::ItemCodec
 						}
 					}
 					if (poison) {
+						AddPoisonRef(poison);
 						a_list.Add(new RE::ExtraPoison(poison, count));
 					}
 				}
