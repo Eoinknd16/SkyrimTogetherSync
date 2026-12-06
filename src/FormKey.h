@@ -47,26 +47,72 @@ namespace TS
 		template <class T>
 		[[nodiscard]] T* Resolve() const
 		{
+			auto* form = ResolveForm();
+			return form ? form->As<T>() : nullptr;
+		}
+
+		// Finds the form this key names, or nullptr. Never guesses: a wrong match here
+		// would make the sync act on an unrelated object (delete a vanilla container,
+		// set stages on the wrong quest...), which is far worse than doing nothing.
+		[[nodiscard]] RE::TESForm* ResolveForm() const
+		{
 			auto* handler = RE::TESDataHandler::GetSingleton();
 			if (!handler) {
 				return nullptr;
 			}
-			if (auto* form = handler->LookupForm<T>(localID, file)) {
+			const auto* plugin = handler->LookupLoadedModByName(file);
+			if (!plugin) {
+				return nullptr;  // that plugin isn't loaded in this game
+			}
+
+			// Build the ID from where the game actually loaded the plugin. An ESL-flagged
+			// plugin can sit in a full slot (it then has a normal index, not 0xFE), so the
+			// header flag alone can't be trusted.
+			const auto index = plugin->GetCompileIndex();
+			RE::FormID id = 0;
+			if (index == 0xFE) {
+				if (localID > 0xFFF) {
+					return OldStyle(plugin);
+				}
+				id = 0xFE000000 | (static_cast<RE::FormID>(plugin->GetSmallFileCompileIndex()) << 12) | localID;
+			} else if (index != 0xFF) {
+				if (localID > 0xFFFFFF) {
+					return OldStyle(plugin);
+				}
+				id = (static_cast<RE::FormID>(index) << 24) | localID;
+			} else {
+				return nullptr;
+			}
+
+			auto* form = RE::TESForm::LookupByID(id);
+			// It must really come from that plugin.
+			if (form && (!form->GetFile(0) || form->GetFile(0) == plugin)) {
 				return form;
 			}
-			// Keys written by TogetherSync 0.1-0.7 could name the mod that *edited* a form
-			// instead of the one that added it. For those, the "local" ID is usually the
-			// form's complete ID, so try it directly.
-			// Only when the named mod is loaded: a correct key for a loaded mod always resolves,
-			// so a failure here means an old-style key, not a missing mod.
-			if (localID > 0xFFF && handler->LookupModByName(file)) {
-				if (auto* form = RE::TESForm::LookupByID<T>(localID)) {
+			return OldStyle(plugin);
+		}
+
+	private:
+		// Keys written by TogetherSync 0.1-0.7 could name the mod that *edited* a form,
+		// with its complete ID. Accept that only if the named mod really edits the form.
+		[[nodiscard]] RE::TESForm* OldStyle(const RE::TESFile* a_file) const
+		{
+			if (localID <= 0xFFF) {
+				return nullptr;
+			}
+			auto* form = RE::TESForm::LookupByID(localID);
+			if (!form || !form->sourceFiles.array) {
+				return nullptr;
+			}
+			for (auto* source : *form->sourceFiles.array) {
+				if (source == a_file) {
 					return form;
 				}
 			}
 			return nullptr;
 		}
 
+	public:
 		[[nodiscard]] std::string ToString() const
 		{
 			return std::format("{}|{:X}", file, localID);
