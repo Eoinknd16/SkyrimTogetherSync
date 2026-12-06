@@ -146,16 +146,48 @@ namespace TS::ItemSync
 			return id;
 		}
 
+		// Only loose items lying in the world may be removed or moved because of another
+		// player. Anything else (an NPC, a container, a door, furniture...) is left alone,
+		// so a bad or mismatched key can never delete part of the world.
+		bool IsLooseItem(RE::TESObjectREFR* a_ref)
+		{
+			if (!a_ref || a_ref->IsDeleted() || a_ref->As<RE::Actor>()) {
+				return false;
+			}
+			auto* base = a_ref->GetBaseObject();
+			return base && base->IsInventoryObject();
+		}
+
+		bool IsMovableObject(RE::TESObjectREFR* a_ref)
+		{
+			if (IsLooseItem(a_ref)) {
+				return true;
+			}
+			auto* base = a_ref && !a_ref->IsDeleted() && !a_ref->As<RE::Actor>() ? a_ref->GetBaseObject() : nullptr;
+			return base && base->Is(RE::FormType::MovableStatic);
+		}
+
 		void RemoveFromWorld(RE::TESObjectREFR* a_ref)
 		{
-			if (a_ref && !a_ref->IsDeleted()) {
-				a_ref->Disable();
+			if (!IsLooseItem(a_ref)) {
+				if (a_ref) {
+					SKSE::log::warn("Refused to remove {:08X}: not a loose item", a_ref->GetFormID());
+				}
+				return;
+			}
+			a_ref->Disable();
+			// Only references created at runtime are deleted. Ones placed by a plugin are
+			// just disabled: marking those deleted is what corrupts saves.
+			if (a_ref->IsDynamicForm()) {
 				a_ref->SetDelete(true);
 			}
 		}
 
 		void ApplyTransform(RE::TESObjectREFR* a_ref, const Transform& a_t)
 		{
+			if (!IsMovableObject(a_ref)) {
+				return;
+			}
 			// Where someone else says it rests is the new normal; don't report it back.
 			g_baseline[a_ref->GetFormID()] = a_t.pos;
 			g_lastSeen[a_ref->GetFormID()] = a_t.pos;
