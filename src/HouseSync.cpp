@@ -18,8 +18,14 @@
 // player owns the house this way they share it as well, so the party's copies merge:
 // owners only ever gain furniture from each other, never lose it.
 //
+// House owner mode: if the party picks a house owner (Esc menu, or [Houses] sOwner),
+// only that player's houses are shared, and everyone else's copies are made to match
+// theirs exactly (furniture added and removed). The choice itself is synced: whoever
+// changes it last wins.
+//
 // Wire format on channel "togethersync.house.v1":
 //   HOUSE|<plugin>|<cellHex>\n<plugin>|<markerHex>|<1 on / 0 off>\n...
+//   CFG|<changed unix time>|<owner name, empty = everyone merges>
 //   HELLO                                   sender loaded in; send every house you own
 
 namespace TS::HouseSync
@@ -42,6 +48,30 @@ namespace TS::HouseSync
 		std::map<std::string, House>      g_houses;  // cell FormKey -> state
 		std::string                       g_lastCell;
 		std::chrono::steady_clock::time_point g_holdScanUntil{};
+		std::string                       g_lastOwnerSeen;
+
+		std::string Lower(std::string_view a_text)
+		{
+			std::string out(a_text);
+			std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+			return out;
+		}
+
+		bool OwnerMode()
+		{
+			return !Settings::Get().houseOwner.empty();
+		}
+
+		bool IsOwner(std::string_view a_name)
+		{
+			return OwnerMode() && Lower(a_name) == Lower(Settings::Get().houseOwner);
+		}
+
+		// Should we share our houses? Everyone in merge mode; only the owner otherwise.
+		bool WeShare()
+		{
+			return !OwnerMode() || IsOwner(Net::OwnName());
+		}
 
 		bool IsPlayerHouse(RE::TESObjectCELL* a_cell)
 		{
@@ -99,7 +129,7 @@ namespace TS::HouseSync
 		}
 
 		// Makes our copy of the house match. Game thread only.
-		void Apply(RE::TESObjectCELL* a_cell, const House& a_house, const std::string& a_from)
+		void Apply(RE::TESObjectCELL* a_cell, const House& a_house, const std::string& a_from, bool a_exact)
 		{
 			const bool  weOwn = OwnedByPlayer(a_cell);
 			std::size_t changed = 0;
@@ -113,8 +143,9 @@ namespace TS::HouseSync
 				if (enabled && marker->IsDisabled()) {
 					Papyrus::CallRefMethod(marker, "Enable", false);
 					++changed;
-				} else if (!enabled && !marker->IsDisabled() && !weOwn) {
-					// Only a house we don't own yet is made to match exactly; owners never lose furniture.
+				} else if (!enabled && !marker->IsDisabled() && (a_exact || !weOwn)) {
+					// Merge mode: only a house we don't own yet is made to match exactly, so
+					// owners never lose furniture. Owner mode: always match the owner exactly.
 					Papyrus::CallRefMethod(marker, "Disable", false);
 					++changed;
 				}
@@ -160,7 +191,34 @@ namespace TS::HouseSync
 					BroadcastSnapshot();
 					return;
 				}
+				if (payload.starts_with("CFG|")) {
+					const auto   f = SplitFields(payload);
+					std::int64_t changed{};
+					if (f.size() < 3 || std::from_chars(f[1].data(), f[1].data() + f[1].size(), changed).ec != std::errc{}) {
+						return;
+					}
+					auto& settings = Settings::Get();
+					if (changed <= settings.houseOwnerChanged) {
+						return;
+					}
+					settings.houseOwner = std::string(f[2]);
+					settings.houseOwnerChanged = changed;
+					g_lastOwnerSeen = settings.houseOwner;
+					Settings::WriteUser(L"Houses", L"sOwner", settings.houseOwner.empty() ? std::string(kEveryone) : settings.houseOwner);
+					Settings::WriteUser(L"Houses", L"iOwnerChanged", std::to_string(changed));
+					Settings::Get().ReloadIfChanged();
+					g_lastCell.clear();  // re-apply the house we're standing in
+					Notify(settings.houseOwner.empty() ?
+							   std::format("{} set houses to: everyone's houses merge", DisplayName(in.senderName)) :
+							   std::format("{} set the house owner to {}", DisplayName(in.senderName), settings.houseOwner));
+					return;
+				}
 				if (!payload.starts_with("HOUSE|")) {
+					return;
+				}
+				// Owner mode: only the owner's houses count.
+				const bool exact = OwnerMode();
+				if (exact && !IsOwner(in.senderName)) {
 					return;
 				}
 
@@ -184,7 +242,9 @@ namespace TS::HouseSync
 				{
 					std::scoped_lock lock(g_lock);
 					auto&            stored = g_houses[cellKey];
-					if (stored.ours) {
+					if (exact) {
+						stored = incoming;  // the owner's house is the truth
+					} else if (stored.ours) {
 						// Our own house: just remember anything extra they've furnished.
 						for (const auto& [key, enabled] : incoming.markers) {
 							if (enabled) {
@@ -198,7 +258,7 @@ namespace TS::HouseSync
 
 				auto* cell = ResolveCell(cellKey);
 				if (cell && cell == CurrentCell()) {
-					Apply(cell, incoming, DisplayName(in.senderName));
+					Apply(cell, incoming, DisplayName(in.senderName), exact);
 				}
 			});
 		}
@@ -214,6 +274,24 @@ namespace TS::HouseSync
 	{
 		g_lastCell.clear();
 		g_holdScanUntil = {};
+		g_lastOwnerSeen = Settings::Get().houseOwner;
+	}
+
+	void OnSettingsReloaded()
+	{
+		auto& settings = Settings::Get();
+		if (settings.houseOwner == g_lastOwnerSeen) {
+			return;
+		}
+		// Chosen in the menu just now: stamp it and tell the party.
+		g_lastOwnerSeen = settings.houseOwner;
+		settings.houseOwnerChanged = std::chrono::duration_cast<std::chrono::seconds>(
+			std::chrono::system_clock::now().time_since_epoch()).count();
+		Settings::WriteUser(L"Houses", L"iOwnerChanged", std::to_string(settings.houseOwnerChanged));
+		settings.ReloadIfChanged();
+		g_lastCell.clear();
+		Net::Broadcast(kChannel, std::format("CFG|{}|{}", settings.houseOwnerChanged, settings.houseOwner));
+		SKSE::log::info("House owner set to '{}'", settings.houseOwner);
 	}
 
 	void Tick()
@@ -249,13 +327,13 @@ namespace TS::HouseSync
 				}
 			}
 			if (shared) {
-				Apply(cell, *shared, std::string{});
+				Apply(cell, *shared, std::string{}, OwnerMode() && !WeShare());
 				return;
 			}
 		}
 
 		// Inside a house we own: share its current state whenever it changes.
-		if (!OwnedByPlayer(cell) || now < g_holdScanUntil) {
+		if (!WeShare() || !OwnedByPlayer(cell) || now < g_holdScanUntil) {
 			return;
 		}
 		House scanned;
@@ -294,7 +372,11 @@ namespace TS::HouseSync
 		last = now;
 
 		std::vector<std::string> messages;
-		{
+		const auto&              settings = Settings::Get();
+		if (settings.houseOwnerChanged > 0) {
+			messages.push_back(std::format("CFG|{}|{}", settings.houseOwnerChanged, settings.houseOwner));
+		}
+		if (WeShare()) {
 			std::scoped_lock lock(g_lock);
 			for (const auto& [key, house] : g_houses) {
 				if (house.ours && !house.markers.empty()) {

@@ -1,0 +1,14 @@
+/* Script flags for Skyrim (same as the Creation Kit's TESV_Papyrus_Flags.flg) */
+
+Flag Hidden 0
+{
+	Script
+	Property
+	State
+}
+
+Flag Conditional 1
+{
+	Script
+	Property
+}

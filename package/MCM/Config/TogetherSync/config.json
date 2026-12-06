@@ -1,0 +1,376 @@
+{
+  "modName": "TogetherSync",
+  "displayName": "TogetherSync",
+  "cursorFillMode": "topToBottom",
+  "content": [
+    {
+      "text": "TogetherSync",
+      "type": "header"
+    },
+    {
+      "text": "Shared progress for Skyrim Together parties.",
+      "type": "text"
+    },
+    {
+      "text": "Pick a page on the left.",
+      "type": "text"
+    },
+    {
+      "text": "Every player should use the same settings.",
+      "type": "text"
+    }
+  ],
+  "pages": [
+    {
+      "pageDisplayName": "Sharing",
+      "content": [
+        {
+          "text": "Shared progress",
+          "type": "header"
+        },
+        {
+          "id": "bSyncQuests:General",
+          "text": "Quests",
+          "help": "Quest starts, stages and completion are shared with the whole party.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bSyncQuestStarts:General",
+          "text": "Quest pick-ups",
+          "help": "Also share quests being picked up before any stage is set.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bSyncKeys:General",
+          "text": "Keys",
+          "help": "Everyone gets a copy of any key someone picks up.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bSyncMapMarkers:General",
+          "text": "Map discoveries",
+          "help": "Locations anyone discovers appear on everyone's map, with fast travel.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bSyncLocks:General",
+          "text": "Unlocked doors and chests",
+          "help": "Anything someone unlocks is unlocked for everyone.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bSyncAlchemy:General",
+          "text": "Ingredient effects",
+          "help": "Ingredient effects anyone learns, everyone learns.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bSyncWordsOfPower:General",
+          "text": "Words of power",
+          "help": "Words learned at word walls are shared (dragon souls stay personal).",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bCatchUpOnJoin:General",
+          "text": "Catch-up on join",
+          "help": "When someone loads in or turns up in your world, bring them up to date with the party.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bShowNotifications:General",
+          "text": "Messages",
+          "help": "Show messages like 'Eoin progressed: Bleak Falls Barrow' in the corner.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "text": "Quests",
+          "type": "header"
+        },
+        {
+          "id": "bIncludeMiscQuests:Quests",
+          "text": "Share Miscellaneous quests",
+          "help": "Radiant jobs, favours and Misc objectives.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bAllowLowerStages:Quests",
+          "text": "Allow quests to go backwards",
+          "help": "Off (recommended): a stage lower than yours is ignored.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "text": "Blocked quests and keys: edit sBlocklist in",
+          "type": "text"
+        },
+        {
+          "text": "Data/MCM/Settings/TogetherSync.ini",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "pageDisplayName": "Houses & items",
+      "content": [
+        {
+          "text": "Player homes",
+          "type": "header"
+        },
+        {
+          "id": "bShareHouses:General",
+          "text": "Share houses",
+          "help": "Player homes get the same furniture and upgrades for everyone, and count as yours.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "sOwner:Houses",
+          "text": "House owner",
+          "type": "menu",
+          "help": "Everyone (merge): everyone's houses combine. Pick a player: everyone's houses copy that player's exactly. The choice is shared with the whole party.",
+          "valueOptions": {
+            "options": [
+              "Everyone (merge)"
+            ],
+            "defaultValue": "Everyone (merge)"
+          }
+        },
+        {
+          "text": "World items",
+          "type": "header"
+        },
+        {
+          "id": "bSyncPickupsAndDrops:WorldItems",
+          "text": "Pickups and drops",
+          "help": "Items picked up vanish for everyone; dropped items appear for everyone.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bSyncMovedObjects:WorldItems",
+          "text": "Physics",
+          "help": "Objects grabbed, knocked over or blasted end up in the same place for everyone.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "text": "Party chest",
+          "type": "header"
+        },
+        {
+          "id": "bEnabled:PartyChest",
+          "text": "Party chest",
+          "help": "A shared chest you can open anywhere.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "iHotkey:PartyChest",
+          "text": "Open party chest",
+          "help": "Key that opens the party chest.",
+          "type": "keymap",
+          "ignoreConflicts": false,
+          "valueOptions": {
+            "sourceType": "ModSettingInt"
+          }
+        }
+      ]
+    },
+    {
+      "pageDisplayName": "HUD",
+      "content": [
+        {
+          "text": "Name tags",
+          "type": "header"
+        },
+        {
+          "id": "bEnabled:NameTags",
+          "text": "Name tags",
+          "help": "Party members' names above their heads, at any distance.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bShowDistance:NameTags",
+          "text": "Show distance",
+          "help": "Add the distance after the name.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "iMaxDistanceMeters:NameTags",
+          "text": "Max distance",
+          "help": "Hide tags further away than this (0 = no limit).",
+          "type": "slider",
+          "valueOptions": {
+            "min": 0,
+            "max": 2000,
+            "step": 50,
+            "formatString": "{0} m",
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
+          "id": "iFontSize:NameTags",
+          "text": "Text size",
+          "help": "Size of name tags and pings.",
+          "type": "slider",
+          "valueOptions": {
+            "min": 10,
+            "max": 48,
+            "step": 1,
+            "formatString": "{0}",
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
+          "text": "Party frames",
+          "type": "header"
+        },
+        {
+          "id": "bEnabled:PartyHUD",
+          "text": "Party frames",
+          "help": "Everyone's health, magicka, stamina and location in the corner of the screen.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "iFontSize:PartyHUD",
+          "text": "Text size",
+          "help": "Size of the party frames.",
+          "type": "slider",
+          "valueOptions": {
+            "min": 10,
+            "max": 48,
+            "step": 1,
+            "formatString": "{0}",
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
+          "text": "Pings",
+          "type": "header"
+        },
+        {
+          "id": "bEnabled:Pings",
+          "text": "Pings",
+          "help": "Mark what you're looking at (or your spot) for everyone.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "iHotkey:Pings",
+          "text": "Ping key",
+          "help": "Key that sends a ping.",
+          "type": "keymap",
+          "ignoreConflicts": false,
+          "valueOptions": {
+            "sourceType": "ModSettingInt"
+          }
+        }
+      ]
+    },
+    {
+      "pageDisplayName": "News feed",
+      "content": [
+        {
+          "text": "Party news",
+          "type": "header"
+        },
+        {
+          "id": "bEnabled:NewsFeed",
+          "text": "News feed",
+          "help": "Short messages about what the rest of the party is up to.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bLevels:NewsFeed",
+          "text": "Level-ups",
+          "help": "Off by default: Skyrim Together already announces these.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bSpells:NewsFeed",
+          "text": "Spells learned",
+          "help": "'Eoin learned Fireball'",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bLocations:NewsFeed",
+          "text": "Places entered",
+          "help": "'Eoin entered Bleak Falls Barrow' / 'arrived in Whiterun'",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bCleared:NewsFeed",
+          "text": "Places cleared",
+          "help": "'Eoin cleared Bleak Falls Barrow'",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        }
+      ]
+    }
+  ]
+}

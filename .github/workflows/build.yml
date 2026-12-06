@@ -13,7 +13,49 @@ permissions:
   contents: write
 
 jobs:
+  papyrus:
+    # Fast job: the menu's plugin (.esp) and compiled scripts (.pex).
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate TogetherSync.esp
+        shell: pwsh
+        run: python tools/make_esp.py out/TogetherSync.esp
+
+      - name: Get the Caprica Papyrus compiler
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view --repo Orvid/Caprica --json tagName,assets --jq '.tagName, .assets[].name'
+          gh release download --repo Orvid/Caprica --dir caprica
+          Get-ChildItem caprica -File | Where-Object { $_.Extension -in '.zip', '.7z' } | ForEach-Object {
+            7z x $_.FullName "-ocaprica/$($_.BaseName)" -y | Out-Null
+          }
+          $exe = Get-ChildItem caprica -Recurse -Filter Caprica.exe | Select-Object -First 1
+          if (-not $exe) { Get-ChildItem caprica -Recurse | Select-Object FullName; throw "Caprica.exe not found in the release" }
+          "CAPRICA=$($exe.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Compile Papyrus scripts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path out/Scripts | Out-Null
+          & $env:CAPRICA --game skyrim --ignorecwd `
+            --import papyrus/stubs --import papyrus/source `
+            --flags papyrus/TESV_Papyrus_Flags.flg `
+            --output out/Scripts `
+            papyrus/source/TogetherSync_MCM.psc papyrus/source/TogetherSync_Native.psc
+          if ($LASTEXITCODE -ne 0) { throw "Papyrus compile failed" }
+          Get-ChildItem out/Scripts
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: papyrus
+          path: out
+
   build:
+    needs: papyrus
     runs-on: windows-latest
     env:
       TS_VCPKG: ${{ github.workspace }}/vcpkg
@@ -56,10 +98,17 @@ jobs:
       - name: Build
         run: cmake --build build --config Release
 
+      - name: Add plugin and scripts
+        uses: actions/download-artifact@v4
+        with:
+          name: papyrus
+          path: dist/Data
+
       - name: Package
         shell: pwsh
         run: |
           Copy-Item README.md dist/
+          Get-ChildItem dist -Recurse -File | Select-Object FullName, Length
           Compress-Archive -Path dist/* -DestinationPath TogetherSync.zip -Force
 
       - uses: actions/upload-artifact@v4

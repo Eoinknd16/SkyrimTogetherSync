@@ -3,6 +3,7 @@
 #include "KeySync.h"
 #include "NameTags.h"
 #include "NewsFeed.h"
+#include "PapyrusAPI.h"
 #include "PartyChest.h"
 #include "Net.h"
 #include "Notify.h"
@@ -19,6 +20,21 @@ namespace TS
 {
 	void OnFrame()
 	{
+		static auto lastSettingsCheck = std::chrono::steady_clock::now();
+		static auto lastWhoAmI = std::chrono::steady_clock::time_point{};
+		const auto  now = std::chrono::steady_clock::now();
+		// Pick up changes made in the Esc menu.
+		if (now - lastSettingsCheck > std::chrono::seconds(2)) {
+			lastSettingsCheck = now;
+			if (Settings::Get().ReloadIfChanged()) {
+				HouseSync::OnSettingsReloaded();
+			}
+		}
+		// Learn (and keep confirming) our own name as the party sees it.
+		if (State::inGame && now - lastWhoAmI > std::chrono::seconds(60)) {
+			lastWhoAmI = now;
+			Net::DiscoverOwnName();
+		}
 		WordSync::Tick();
 		HouseSync::Tick();
 		ItemSync::Tick();
@@ -77,6 +93,7 @@ namespace
 		switch (a_msg->type) {
 		case SKSE::MessagingInterface::kDataLoaded:
 			TS::Settings::Get().Load();
+			TS::Net::RegisterChannel("togethersync.me.v1", [](TS::Net::Incoming&&) {});  // see Net::DiscoverOwnName
 			TS::QuestSync::Install();
 			TS::KeySync::Install();
 			TS::WorldSync::Install();
@@ -120,6 +137,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 	SKSE::log::info("TogetherSync {} loading on Skyrim {}", SKSE::PluginDeclaration::GetSingleton()->GetVersion().string("."), a_skse->RuntimeVersion().string("."));
 
 	TS::Serialization::Register();
+	TS::PapyrusAPI::Register();
 
 	if (!SKSE::GetMessagingInterface()->RegisterListener(OnSKSEMessage)) {
 		SKSE::log::critical("Could not register SKSE message listener");

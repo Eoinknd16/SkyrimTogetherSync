@@ -2,6 +2,7 @@
 
 #include "FormKey.h"
 #include "ItemCodec.h"
+#include "NameTags.h"
 #include "Net.h"
 #include "Notify.h"
 #include "Papyrus.h"
@@ -69,6 +70,15 @@ namespace TS::ItemSync
 		std::map<std::uint64_t, std::string> g_pendingDrops;  // DROPs for places we aren't in
 		std::map<std::string, Transform>    g_pendingMoves;   // MOVEs for objects not loaded
 		std::vector<Settling>               g_settling;
+
+		// Physics: where each nearby loose item was last known to rest (scan baseline),
+		// and where it was on the previous scan (to tell when it has stopped moving).
+		constexpr float kScanRadius = 2500.0f;  // ~35 m
+		constexpr float kMovedDistance = 8.0f;
+		constexpr float kStillDistance = 1.0f;
+		std::map<RE::FormID, RE::NiPoint3> g_baseline;
+		std::map<RE::FormID, RE::NiPoint3> g_lastSeen;
+		std::string                        g_scanPlace;
 
 		// ---- helpers ----
 
@@ -146,6 +156,9 @@ namespace TS::ItemSync
 
 		void ApplyTransform(RE::TESObjectREFR* a_ref, const Transform& a_t)
 		{
+			// Where someone else says it rests is the new normal; don't report it back.
+			g_baseline[a_ref->GetFormID()] = a_t.pos;
+			g_lastSeen[a_ref->GetFormID()] = a_t.pos;
 			constexpr float kToDegrees = 57.2957795f;
 			// The script versions also move the physics body of an object that's already loaded.
 			Papyrus::CallRefMethod(a_ref, "SetPosition", a_t.pos.x, a_t.pos.y, a_t.pos.z);
@@ -495,6 +508,73 @@ namespace TS::ItemSync
 			}
 		}
 
+		// Objects knocked around by fights, spells and shouts: once one comes to rest
+		// somewhere new, the party member closest to it reports where it ended up.
+		void ScanPhysics()
+		{
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			auto* tes = RE::TES::GetSingleton();
+			if (!player || !tes) {
+				return;
+			}
+			const auto place = PlaceOf(player);
+			if (place != g_scanPlace) {
+				g_scanPlace = place;
+				g_baseline.clear();
+				g_lastSeen.clear();
+			}
+			if (place.empty()) {
+				return;
+			}
+
+			std::vector<std::pair<RE::TESObjectREFR*, RE::NiPoint3>> settled;
+			tes->ForEachReferenceInRange(player, kScanRadius, [&](RE::TESObjectREFR* a_ref) {
+				if (!a_ref || a_ref->IsDisabled() || a_ref->IsDeleted() || a_ref->As<RE::Actor>() || !a_ref->Is3DLoaded()) {
+					return RE::BSContainer::ForEachResult::kContinue;
+				}
+				auto* base = a_ref->GetBaseObject();
+				if (!base || !base->IsInventoryObject()) {
+					return RE::BSContainer::ForEachResult::kContinue;
+				}
+				const auto id = a_ref->GetFormID();
+				const auto pos = a_ref->GetPosition();
+				auto       baseline = g_baseline.find(id);
+				if (baseline == g_baseline.end()) {
+					g_baseline[id] = pos;
+				} else if (pos.GetDistance(baseline->second) > kMovedDistance) {
+					auto last = g_lastSeen.find(id);
+					if (last != g_lastSeen.end() && pos.GetDistance(last->second) < kStillDistance) {
+						settled.emplace_back(a_ref, pos);
+						baseline->second = pos;
+					}
+				}
+				g_lastSeen[id] = pos;
+				return RE::BSContainer::ForEachResult::kContinue;
+			});
+
+			const auto ourPos = player->GetPosition();
+			for (auto& [ref, pos] : settled) {
+				// Everyone near it saw it move; only the closest one reports, so games don't disagree.
+				const auto nearest = NameTags::NearestPeerDistance(place, pos);
+				if (nearest && *nearest < ourPos.GetDistance(pos)) {
+					continue;
+				}
+				const auto                   t = TransformOf(ref);
+				std::optional<std::uint64_t> id;
+				{
+					std::scoped_lock lock(g_lock);
+					if (auto it = g_byRef.find(ref->GetFormID()); it != g_byRef.end()) {
+						id = it->second;
+					}
+				}
+				if (id) {
+					Net::Broadcast(kChannel, std::format("MOVEID|{}|{}", *id, Format(t)));
+				} else if (auto key = FormKey::From(ref)) {
+					Net::Broadcast(kChannel, std::format("MOVE|{}|{}", key->ToString(), Format(t)));
+				}
+			}
+		}
+
 		// Applies changes that were waiting for us to reach the right area.
 		void ProcessPending()
 		{
@@ -550,6 +630,9 @@ namespace TS::ItemSync
 
 	void OnGameReady()
 	{
+		g_baseline.clear();
+		g_lastSeen.clear();
+		g_scanPlace.clear();
 		std::scoped_lock lock(g_lock);
 		g_settling.clear();
 	}
@@ -567,9 +650,13 @@ namespace TS::ItemSync
 		last = now;
 		ProcessSettling();
 
-		// Pending work only needs checking every couple of seconds.
 		static int counter = 0;
-		if (++counter % 4 == 0) {
+		++counter;
+		if (Settings::Get().syncMovedObjects && counter % 2 == 0) {
+			ScanPhysics();  // once a second
+		}
+		// Pending work only needs checking every couple of seconds.
+		if (counter % 4 == 0) {
 			ProcessPending();
 		}
 	}
