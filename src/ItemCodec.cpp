@@ -308,6 +308,33 @@ namespace TS::ItemCodec
 		return key ? key->Resolve<RE::TESBoundObject>() : nullptr;
 	}
 
+	std::string Canonical(std::string_view a_key)
+	{
+		// Same item, same text: re-derive the "plugin|id" part from the form it resolves to,
+		// so keys written by older versions (or with different capitalisation) match the
+		// keys this game produces when it scans a container. Extras after '#' are kept.
+		const auto hash = a_key.find('#');
+		const auto base = a_key.substr(0, hash);
+		if (base == "*|potion") {
+			return std::string(a_key);
+		}
+		const auto bar = base.find('|');
+		if (bar == std::string_view::npos) {
+			return std::string(a_key);
+		}
+		auto key = FormKey::Parse(base.substr(0, bar), base.substr(bar + 1));
+		auto* form = key ? key->ResolveForm() : nullptr;
+		auto canonical = form ? FormKey::From(form) : std::nullopt;
+		if (!canonical) {
+			return std::string(a_key);  // not loaded here: keep it exactly as the others sent it
+		}
+		auto out = canonical->ToString();
+		if (hash != std::string_view::npos) {
+			out += a_key.substr(hash);
+		}
+		return out;
+	}
+
 	bool HasExtras(std::string_view a_key)
 	{
 		for (const auto& [letter, value] : Parse(a_key).fields) {
