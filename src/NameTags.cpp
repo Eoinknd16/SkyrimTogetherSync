@@ -338,7 +338,10 @@ namespace TS::NameTags
 
 		void Show(Label& a_label, const std::string& a_html, double a_x, double a_y)
 		{
-			a_label.field.SetTextHTML(a_html.c_str());
+			// htmlText starts out black; wrap everything in white so plain text (name tags)
+			// is readable. Coloured spans inside (HUD bars, pings) still override this.
+			const auto html = std::format("<font color='#FFFFFF'>{}</font>", a_html);
+			a_label.field.SetTextHTML(html.c_str());
 			if (a_label.face.IsObject()) {
 				// Only font, size and alignment are set here, so the colours in the HTML stay.
 				a_label.field.Invoke("setTextFormat", nullptr, &a_label.face, 1);
