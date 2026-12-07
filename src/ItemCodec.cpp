@@ -521,6 +521,10 @@ namespace TS::ItemCodec
 		}
 	}
 
+	// The game's ExtraDataList is 0x20 bytes on 1.6.629+ (incl. 1.7.104). If this ever differs,
+	// every "new RE::ExtraDataList()" overruns its allocation, so refuse to build at all.
+	static_assert(sizeof(RE::ExtraDataList) == 0x20, "ExtraDataList has the wrong size for Anniversary-layout Skyrim");
+
 	bool AddTo(RE::TESObjectREFR* a_container, std::string_view a_key, std::int32_t a_count)
 	{
 		auto* base = DecodeBase(a_key);
