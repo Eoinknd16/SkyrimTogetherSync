@@ -29,6 +29,9 @@ namespace TS::ItemCodec
 	void ApplyExtras(std::string_view a_key, RE::TESBoundObject* a_base, RE::ExtraDataList& a_list);
 
 	// True if the key carries extras, i.e. it can't be stacked with plain copies.
+	// The key in the exact form this game writes it (fixes old/odd spellings of the same item).
+	std::string Canonical(std::string_view a_key);
+
 	bool HasExtras(std::string_view a_key);
 
 	// Display name for messages ("Ebony Sword", or its custom name).
