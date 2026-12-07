@@ -84,8 +84,11 @@ namespace TS::HouseSync
 
 		bool OwnedByPlayer(RE::TESObjectCELL* a_cell)
 		{
-			auto* owner = a_cell ? a_cell->GetOwner() : nullptr;
-			return owner && owner->GetFormID() == kPlayerBaseID;
+			// Bought houses are owned either by the player's character or by PlayerFaction,
+			// depending on the house and the mod that adds it.
+			constexpr RE::FormID kPlayerFactionID = 0xDB1;
+			auto*                owner = a_cell ? a_cell->GetOwner() : nullptr;
+			return owner && (owner->GetFormID() == kPlayerBaseID || owner->GetFormID() == kPlayerFactionID);
 		}
 
 		std::string HouseName(RE::TESObjectCELL* a_cell)
@@ -319,6 +322,9 @@ namespace TS::HouseSync
 		// Just walked in: bring our copy up to date with what the party has shared.
 		if (key != g_lastCell) {
 			g_lastCell = key;
+			auto* owner = cell->GetOwner();
+			SKSE::log::info("Entered house {}: owner {:08X}, ours={}, sharing={}", HouseName(cell),
+				owner ? owner->GetFormID() : 0, OwnedByPlayer(cell), WeShare());
 			std::optional<House> shared;
 			{
 				std::scoped_lock lock(g_lock);
