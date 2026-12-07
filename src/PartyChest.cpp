@@ -47,7 +47,8 @@ namespace TS::PartyChest
 		Contents                 g_contents;
 		std::set<std::uint64_t>  g_seenOps;
 
-		RE::ObjectRefHandle g_openChest;   // our temporary container while open
+		RE::ObjectRefHandle g_openChest;   // our container while it's open
+		RE::ObjectRefHandle g_chestRef;    // the one container we reuse all session (never deleted)
 		RE::FormID          g_openChestID{ 0 };
 		RE::TESObjectCONT*  g_chestBase{ nullptr };
 		// Only moves between the chest and the player's own inventory count as the
@@ -112,6 +113,20 @@ namespace TS::PartyChest
 		{
 			auto ref = g_openChest.get();
 			return ref ? ref.get() : nullptr;
+		}
+
+		// Removes everything from our container. The shared list is the real contents;
+		// the container only shows it while open.
+		void ClearChest(RE::TESObjectREFR* a_chest)
+		{
+			if (!a_chest) {
+				return;
+			}
+			for (auto& [item, data] : ItemCodec::Entries(a_chest)) {
+				if (data.first > 0) {
+					a_chest->RemoveItem(item, data.first, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+				}
+			}
 		}
 
 		void RefreshMenu()
@@ -194,11 +209,24 @@ namespace TS::PartyChest
 			if (!player->GetParentCell() || !player->Is3DLoaded()) {
 				return;
 			}
-			auto* base = ChestBase();
-			auto  chest = base ? player->PlaceObjectAtMe(base, false) : nullptr;
-			if (!chest) {
-				Notify("TogetherSync: couldn't create the party chest");
-				return;
+			// Reuse the same container every time. Creating and deleting one per opening
+			// left other systems (QuickLoot, Skyrim Together's container sync, the menu)
+			// holding pointers into a deleted container, which corrupted memory.
+			RE::NiPointer<RE::TESObjectREFR> chest = g_chestRef.get();
+			if (chest && !chest->IsDeleted()) {
+				chest->MoveTo(player);
+				if (chest->IsDisabled()) {
+					chest->Enable(false);
+				}
+				ClearChest(chest.get());
+			} else {
+				auto* base = ChestBase();
+				chest = base ? player->PlaceObjectAtMe(base, false) : nullptr;
+				if (!chest) {
+					Notify("TogetherSync: couldn't create the party chest");
+					return;
+				}
+				g_chestRef = chest->CreateRefHandle();
 			}
 
 			std::map<std::string, std::int32_t> items;
@@ -283,8 +311,9 @@ namespace TS::PartyChest
 			g_openChestID = 0;
 			g_snapshot.clear();
 			if (chest) {
+				// Empty it and hide it; it's reused next time instead of being deleted.
+				ClearChest(chest.get());
 				chest->Disable();
-				chest->SetDelete(true);
 			}
 		}
 
@@ -481,6 +510,7 @@ namespace TS::PartyChest
 	void OnGameReady()
 	{
 		g_openChest.reset();
+		g_chestRef.reset();
 		g_openChestID = 0;
 		g_snapshot.clear();
 	}
