@@ -75,8 +75,15 @@ namespace TS::NameTags
 
 		int Percent(RE::Actor* a_actor, RE::ActorValue a_value)
 		{
-			const float current = a_actor->GetActorValue(a_value);
-			const float max = a_actor->GetPermanentActorValue(a_value) +
+			// Always go through AsActorValueOwner(): the actor-value interface sits at a
+			// different offset on Anniversary-layout runtimes (1.6.629+), so calling
+			// a_actor->GetActorValue() directly reads the wrong vtable and crashes.
+			auto* values = a_actor->AsActorValueOwner();
+			if (!values) {
+				return 0;
+			}
+			const float current = values->GetActorValue(a_value);
+			const float max = values->GetPermanentActorValue(a_value) +
 			                  a_actor->GetActorValueModifier(RE::ACTOR_VALUE_MODIFIERS::kTemporary, a_value);
 			if (max <= 0.0f) {
 				return 0;
@@ -117,7 +124,12 @@ namespace TS::NameTags
 			}
 			last = now;
 
-			auto*      player = RE::PlayerCharacter::GetSingleton();
+			auto* player = RE::PlayerCharacter::GetSingleton();
+			// Nothing to report while a save or area is still loading.
+			auto* ui = RE::UI::GetSingleton();
+			if (!player || !player->Is3DLoaded() || (ui && ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME))) {
+				return;
+			}
 			const auto place = PlaceKey(player);
 			if (place.empty()) {
 				return;
