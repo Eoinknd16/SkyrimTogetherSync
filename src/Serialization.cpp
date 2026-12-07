@@ -1,5 +1,7 @@
 #include "Serialization.h"
 
+#include "ItemCodec.h"
+
 #include "HouseSync.h"
 #include "ItemSync.h"
 #include "PartyChest.h"
@@ -38,6 +40,7 @@ namespace TS::Serialization
 
 		void OnRevert(SKSE::SerializationInterface*)
 		{
+			ItemCodec::Reset();
 			PartyChest::Revert();
 			HouseSync::Revert();
 			ItemSync::Revert();

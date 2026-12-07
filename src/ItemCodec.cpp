@@ -177,6 +177,36 @@ namespace TS::ItemCodec
 			return enchantment;
 		}
 
+		// Every item that carries a player-made enchantment or poison holds one reference
+		// on it in the game's created-object manager. Extras we build ourselves have to take
+		// that reference too, or the game deletes the enchantment/poison when some other
+		// copy goes away (e.g. the temporary party chest) and the remaining copies point at
+		// freed memory - which corrupts saves and crashes menus later.
+		void AddEnchantmentRef(RE::EnchantmentItem* a_enchantment)
+		{
+			auto* manager = RE::BGSCreatedObjectManager::GetSingleton();
+			if (!manager || !a_enchantment || !a_enchantment->IsDynamicForm()) {
+				return;
+			}
+			RE::BSSpinLockGuard guard(manager->lock);
+			for (auto* list : { &manager->weaponEnchantments, &manager->armorEnchantments }) {
+				for (auto& data : *list) {
+					if (data.magicItem == a_enchantment) {
+						InterlockedIncrement(reinterpret_cast<volatile LONG*>(&data.refCount));
+						return;
+					}
+				}
+			}
+		}
+
+		void AddPoisonRef(RE::AlchemyItem* a_poison)
+		{
+			auto* manager = RE::BGSCreatedObjectManager::GetSingleton();
+			if (manager && a_poison && a_poison->IsDynamicForm()) {
+				manager->IncrementRef(a_poison);
+			}
+		}
+
 		bool HasRelevantExtras(RE::ExtraDataList* a_list)
 		{
 			using T = RE::ExtraDataType;
@@ -330,6 +360,7 @@ namespace TS::ItemCodec
 						removeOnUnequip = parts[2] == "1";
 					}
 					if (enchantment) {
+						AddEnchantmentRef(enchantment);
 						a_list.Add(new RE::ExtraEnchantment(enchantment, max, removeOnUnequip));
 					} else {
 						SKSE::log::warn("Couldn't recreate an enchantment for {}", FormName(a_base));
@@ -353,6 +384,7 @@ namespace TS::ItemCodec
 						}
 					}
 					if (poison) {
+						AddPoisonRef(poison);
 						a_list.Add(new RE::ExtraPoison(poison, count));
 					}
 				}
@@ -373,28 +405,96 @@ namespace TS::ItemCodec
 		return FormName(DecodeBase(a_key));
 	}
 
+	bool IsReadable(const void* a_ptr, std::size_t a_size) noexcept
+	{
+		const auto addr = reinterpret_cast<std::uintptr_t>(a_ptr);
+		if (addr < 0x10000 || (addr & 0x7) != 0) {
+			return false;
+		}
+		MEMORY_BASIC_INFORMATION info{};
+		if (VirtualQuery(a_ptr, &info, sizeof(info)) != sizeof(info) || info.State != MEM_COMMIT ||
+			(info.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0) {
+			return false;
+		}
+		const auto end = reinterpret_cast<std::uintptr_t>(info.BaseAddress) + info.RegionSize;
+		return addr + a_size <= end;
+	}
+
+	bool IsLiveItem(const RE::TESBoundObject* a_item) noexcept
+	{
+		if (!IsReadable(a_item, sizeof(RE::TESForm))) {
+			return false;
+		}
+		// Only kinds of form that can sit in an inventory (checked without virtual calls).
+		using T = RE::FormType;
+		switch (a_item->GetFormType()) {
+		case T::Armor:
+		case T::Weapon:
+		case T::Ammo:
+		case T::Book:
+		case T::Misc:
+		case T::Ingredient:
+		case T::AlchemyItem:
+		case T::Scroll:
+		case T::SoulGem:
+		case T::KeyMaster:
+		case T::Light:
+		case T::Apparatus:
+		case T::Note:
+			return true;
+		default:
+			return false;
+		}
+	}
+
+	std::map<RE::TESBoundObject*, std::pair<std::int32_t, std::vector<RE::ExtraDataList*>>> Entries(RE::TESObjectREFR* a_container)
+	{
+		// Only the reference's own inventory changes. The party chest's base container
+		// is created at runtime and always empty, so there's nothing to read there, and
+		// every pointer is checked before it's followed.
+		std::map<RE::TESBoundObject*, std::pair<std::int32_t, std::vector<RE::ExtraDataList*>>> out;
+		auto* changes = a_container ? a_container->GetInventoryChanges() : nullptr;
+		if (!changes || !IsReadable(changes, sizeof(RE::InventoryChanges)) || !changes->entryList) {
+			return out;
+		}
+		for (auto* entry : *changes->entryList) {
+			if (!entry || !IsReadable(entry, sizeof(RE::InventoryEntryData))) {
+				continue;
+			}
+			auto* item = entry->object;
+			if (!IsLiveItem(item) || entry->countDelta <= 0) {
+				if (item || entry->countDelta > 0) {
+					SKSE::log::warn("Skipped a damaged entry in a container");
+				}
+				continue;
+			}
+			auto& slot = out[item];
+			slot.first += entry->countDelta;
+			if (entry->extraLists && IsReadable(entry->extraLists, sizeof(*entry->extraLists))) {
+				for (auto* list : *entry->extraLists) {
+					if (list && IsReadable(list, sizeof(RE::ExtraDataList))) {
+						slot.second.push_back(list);
+					}
+				}
+			}
+		}
+		return out;
+	}
+
 	std::map<std::string, std::int32_t> Snapshot(RE::TESObjectREFR* a_container)
 	{
 		std::map<std::string, std::int32_t> result;
-		if (!a_container) {
-			return result;
-		}
-		for (auto& [item, data] : a_container->GetInventory()) {
-			auto& [count, entry] = data;
-			if (!item || count <= 0) {
-				continue;
-			}
+		for (auto& [item, data] : Entries(a_container)) {
+			auto& [count, lists] = data;
 			std::int32_t plain = count;
-			if (entry && entry->extraLists) {
-				for (auto* list : *entry->extraLists) {
-					if (!HasRelevantExtras(list)) {
-						continue;
-					}
-					const auto n = std::max(1, list->GetCount());
-					plain -= n;
-					if (auto key = Encode(item, list); !key.empty()) {
-						result[key] += n;
-					}
+			for (auto* list : lists) {
+				if (!HasRelevantExtras(list)) {
+					continue;
+				}
+				const auto n = std::max(1, list->GetCount());
+				plain -= n;
+				if (auto key = Encode(item, list); !key.empty()) {
+					result[key] += n;
 				}
 			}
 			if (plain > 0) {
@@ -404,6 +504,21 @@ namespace TS::ItemCodec
 			}
 		}
 		return result;
+	}
+
+	void Reset()
+	{
+		// After a load the game has rebuilt its player-made potions and enchantments, so
+		// our cached pointers to the old ones are stale. The potion handles must not be
+		// released either (that would touch the old, freed potions), so they're parked.
+		std::scoped_lock lock(g_lock);
+		g_potions.clear();
+		g_enchantments.clear();
+		if (!g_keepAlive.empty()) {
+			static auto* parked = new std::vector<decltype(g_keepAlive)>();
+			parked->push_back(std::move(g_keepAlive));
+			g_keepAlive.clear();
+		}
 	}
 
 	bool AddTo(RE::TESObjectREFR* a_container, std::string_view a_key, std::int32_t a_count)

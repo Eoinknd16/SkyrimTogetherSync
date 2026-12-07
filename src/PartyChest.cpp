@@ -186,6 +186,14 @@ namespace TS::PartyChest
 			if (!player || g_openChest) {
 				return;
 			}
+			// Offline, changes can't reach anyone, so the shared list would drift apart.
+			if (!Net::IsConnected()) {
+				Notify("Party chest: connect to the Skyrim Together server first");
+				return;
+			}
+			if (!player->GetParentCell() || !player->Is3DLoaded()) {
+				return;
+			}
 			auto* base = ChestBase();
 			auto  chest = base ? player->PlaceObjectAtMe(base, false) : nullptr;
 			if (!chest) {
@@ -198,11 +206,19 @@ namespace TS::PartyChest
 				std::scoped_lock lock(g_lock);
 				items = g_contents.items;
 			}
+			std::size_t skipped = 0;
 			for (const auto& [key, count] : items) {
+				if (count <= 0) {
+					continue;
+				}
 				if (!ItemCodec::AddTo(chest.get(), key, count)) {
+					++skipped;
 					// Stays in the list untouched; it just can't be shown in this game.
 					SKSE::log::warn("Party chest item {} couldn't be recreated here", key);
 				}
+			}
+			if (skipped > 0) {
+				Notify(std::format("Party chest: {} item(s) can't be shown in your game (kept safe for the others)", skipped));
 			}
 			g_snapshot = ItemCodec::Snapshot(chest.get());
 
@@ -229,9 +245,9 @@ namespace TS::PartyChest
 
 			// Anything that can't be described at all goes straight back (should be rare).
 			bool returned = false;
-			for (auto& [item, data] : chest->GetInventory()) {
-				auto& [count, entry] = data;
-				if (item && count > 0 && ItemCodec::Encode(item, nullptr).empty()) {
+			for (auto& [item, data] : ItemCodec::Entries(chest)) {
+				const auto count = data.first;
+				if (count > 0 && ItemCodec::Encode(item, nullptr).empty()) {
 					chest->RemoveItem(item, count, RE::ITEM_REMOVE_REASON::kStoreInContainer, nullptr, player);
 					returned = true;
 				}

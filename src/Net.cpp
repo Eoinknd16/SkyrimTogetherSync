@@ -210,6 +210,20 @@ namespace TS::Net
 		return g_api != nullptr;
 	}
 
+	bool IsConnected() noexcept
+	{
+		const STRPM::MessagingInterface* api = nullptr;
+		{
+			std::scoped_lock lock(g_lock);
+			api = g_api;
+		}
+		if (!api || !api->getLocalConnectionID) {
+			return false;
+		}
+		STRPM::ConnectionID id = 0;
+		return api->getLocalConnectionID(&id) == STRPM::Result::kOk && id != 0;
+	}
+
 	void RegisterChannel(const char* a_channel, Handler a_handler)
 	{
 		std::scoped_lock lock(g_lock);
@@ -288,6 +302,11 @@ namespace TS::Net
 			api = g_api;
 		}
 		if (!api) {
+			return false;
+		}
+		// Offline: don't push messages into Skyrim Together at all (it just fails and
+		// floods its log several times a second).
+		if (!IsConnected()) {
 			return false;
 		}
 		if (a_payload.size() > STRPM::kMaxPayloadBytes) {
