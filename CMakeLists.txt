@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TogetherSync
-	VERSION 0.10.5
+	VERSION 0.10.6
 	LANGUAGES CXX
 )
 
@@ -13,8 +13,10 @@ if("${PROJECT_SOURCE_DIR}" STREQUAL "${PROJECT_BINARY_DIR}")
 	message(FATAL_ERROR "In-source builds are not allowed; use a build directory.")
 endif()
 
-# Flat Skyrim (SE + AE, including 1.7.104). Skyrim Together does not support VR.
-set(ENABLE_SKYRIM_SE ON CACHE BOOL "" FORCE)
+# Anniversary-layout Skyrim only (1.6.629+, including 1.7.104), which is what Skyrim Together
+# Reborn runs on. A combined SE+AE build leaves layout-dependent types such as ExtraDataList
+# undersized (0x10 instead of the game's 0x20), so creating one corrupted the heap.
+set(ENABLE_SKYRIM_SE OFF CACHE BOOL "" FORCE)
 set(ENABLE_SKYRIM_AE ON CACHE BOOL "" FORCE)
 set(ENABLE_SKYRIM_VR OFF CACHE BOOL "" FORCE)
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
