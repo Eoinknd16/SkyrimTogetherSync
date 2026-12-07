@@ -37,6 +37,15 @@ namespace TS::ItemCodec
 	// Every item in a container, counted per key.
 	std::map<std::string, std::int32_t> Snapshot(RE::TESObjectREFR* a_container);
 
+	// The container's own items (base container ignored), with damaged entries skipped.
+	std::map<RE::TESBoundObject*, std::pair<std::int32_t, std::vector<RE::ExtraDataList*>>> Entries(RE::TESObjectREFR* a_container);
+
+	// True if a pointer is a real, loaded item (safe to read).
+	bool IsLiveItem(const RE::TESBoundObject* a_item) noexcept;
+
+	// Forget cached player-made potions/enchantments (call when a save is loaded).
+	void Reset();
+
 	// Adds a_count of the item described by a_key to a container. Returns false if
 	// the item couldn't be recreated here.
 	bool AddTo(RE::TESObjectREFR* a_container, std::string_view a_key, std::int32_t a_count);
