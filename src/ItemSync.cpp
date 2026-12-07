@@ -52,6 +52,16 @@ namespace TS::ItemSync
 			std::string place;
 		};
 
+		// A loose item the player just activated. By the time the "picked up" event arrives
+		// the world reference is often gone, so we note who it was while it still exists.
+		struct Activated
+		{
+			RE::FormID                            refID{ 0 };
+			std::string                           refKey;
+			std::chrono::steady_clock::time_point when;
+		};
+		std::map<RE::FormID, Activated> g_activated;  // by base object
+
 		// A dropped or released object we're waiting on to stop moving.
 		struct Settling
 		{
@@ -347,6 +357,9 @@ namespace TS::ItemSync
 				if (f.empty()) {
 					return;
 				}
+				if (f[0] != "HELLO") {
+					SKSE::log::info("Item sync: received {}{}{}", f[0], f.size() >= 3 ? " " : "", f.size() >= 3 ? std::format("{}|{}", f[1], f[2]) : std::string{});
+				}
 				if (f[0] == "DROP") {
 					HandleDrop(payload);
 				} else if (f[0] == "TAKEID" && f.size() >= 2) {
@@ -372,7 +385,8 @@ namespace TS::ItemSync
 
 		class EventSink final :
 			public RE::BSTEventSink<RE::TESContainerChangedEvent>,
-			public RE::BSTEventSink<RE::TESGrabReleaseEvent>
+			public RE::BSTEventSink<RE::TESGrabReleaseEvent>,
+			public RE::BSTEventSink<RE::TESActivateEvent>
 		{
 		public:
 			static EventSink* Get()
@@ -388,10 +402,35 @@ namespace TS::ItemSync
 				}
 				// 0 means "the world": picked up from the ground, or dropped onto it.
 				if (a_event->oldContainer == 0 && a_event->newContainer == kPlayerID) {
-					OnPickUp(a_event->reference);
+					OnPickUp(a_event->reference, a_event->baseObj);
 				} else if (a_event->oldContainer == kPlayerID && a_event->newContainer == 0) {
 					OnDrop(a_event->reference, a_event->baseObj, a_event->itemCount);
 				}
+				return RE::BSEventNotifyControl::kContinue;
+			}
+
+			RE::BSEventNotifyControl ProcessEvent(const RE::TESActivateEvent* a_event, RE::BSTEventSource<RE::TESActivateEvent>*) override
+			{
+				if (!a_event || !State::inGame || !Settings::Get().syncItems) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				auto* who = a_event->actionRef.get();
+				auto* ref = a_event->objectActivated.get();
+				if (!who || who->GetFormID() != kPlayerID || !ref || ref->IsDeleted()) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				auto* base = ref->GetBaseObject();
+				if (!base || !base->IsInventoryObject()) {
+					return RE::BSEventNotifyControl::kContinue;
+				}
+				Activated a;
+				a.refID = ref->GetFormID();
+				a.when = std::chrono::steady_clock::now();
+				if (auto key = FormKey::From(ref)) {
+					a.refKey = key->ToString();
+				}
+				std::scoped_lock lock(g_lock);
+				g_activated[base->GetFormID()] = std::move(a);
 				return RE::BSEventNotifyControl::kContinue;
 			}
 
@@ -426,37 +465,65 @@ namespace TS::ItemSync
 		private:
 			EventSink() = default;
 
-			static void OnPickUp(const RE::ObjectRefHandle& a_handle)
+			static void OnPickUp(const RE::ObjectRefHandle& a_handle, RE::FormID a_base)
 			{
 				auto ref = a_handle.get();
 				if (!ref) {
+					// The world reference is already gone: use what we noted when it was activated.
+					std::optional<Activated> noted;
+					{
+						std::scoped_lock lock(g_lock);
+						if (auto it = g_activated.find(a_base); it != g_activated.end()) {
+							if (std::chrono::steady_clock::now() - it->second.when < std::chrono::seconds(3)) {
+								noted = it->second;
+							}
+							g_activated.erase(it);
+						}
+					}
+					if (noted) {
+						ShareTake(noted->refID, noted->refKey, RE::TESForm::LookupByID(a_base));
+					}
 					return;
 				}
+				{
+					std::scoped_lock lock(g_lock);
+					g_activated.erase(a_base);
+				}
+				auto* base = ref->GetBaseObject();
+				if (!base || !base->IsInventoryObject()) {
+					return;
+				}
+				auto key = FormKey::From(ref.get());
+				ShareTake(ref->GetFormID(), key ? key->ToString() : std::string{}, base);
+			}
+
+			static void ShareTake(RE::FormID a_refID, const std::string& a_refKey, RE::TESForm* a_base)
+			{
 				std::optional<std::uint64_t> id;
 				{
 					std::scoped_lock lock(g_lock);
-					if (auto it = g_byRef.find(ref->GetFormID()); it != g_byRef.end()) {
+					if (auto it = g_byRef.find(a_refID); it != g_byRef.end()) {
 						id = it->second;
 						g_byRef.erase(it);
 						g_items.erase(*id);
 					}
 				}
 				if (id) {
-					Net::Broadcast(kChannel, std::format("TAKEID|{}", *id));
+					if (Net::Broadcast(kChannel, std::format("TAKEID|{}", *id))) {
+						SKSE::log::info("Shared pickup of dropped item #{}", *id);
+					}
 					return;
 				}
-				auto* base = ref->GetBaseObject();
-				if (!base || !base->IsInventoryObject()) {
+				// Runtime-created references (FF...) have no stable key to share.
+				if (a_refKey.empty()) {
 					return;
 				}
-				if (auto key = FormKey::From(ref.get())) {
-					{
-						std::scoped_lock lock(g_lock);
-						g_taken.insert(key->ToString());
-					}
-					if (Net::Broadcast(kChannel, std::format("TAKE|{}", key->ToString()))) {
-						SKSE::log::info("Shared pickup of {} ({})", key->ToString(), FormName(base));
-					}
+				{
+					std::scoped_lock lock(g_lock);
+					g_taken.insert(a_refKey);
+				}
+				if (Net::Broadcast(kChannel, std::format("TAKE|{}", a_refKey))) {
+					SKSE::log::info("Shared pickup of {} ({})", a_refKey, a_base ? FormName(a_base) : std::string{"?"});
 				}
 			}
 
@@ -531,7 +598,9 @@ namespace TS::ItemSync
 				} else if (s.id) {
 					Net::Broadcast(kChannel, std::format("MOVEID|{}|{}", *s.id, Format(t)));
 				} else if (!s.refKey.empty()) {
-					Net::Broadcast(kChannel, std::format("MOVE|{}|{}", s.refKey, Format(t)));
+					if (Net::Broadcast(kChannel, std::format("MOVE|{}|{}", s.refKey, Format(t)))) {
+						SKSE::log::info("Shared released object {}", s.refKey);
+					}
 				}
 			}
 			std::scoped_lock lock(g_lock);
@@ -602,7 +671,9 @@ namespace TS::ItemSync
 				if (id) {
 					Net::Broadcast(kChannel, std::format("MOVEID|{}|{}", *id, Format(t)));
 				} else if (auto key = FormKey::From(ref)) {
-					Net::Broadcast(kChannel, std::format("MOVE|{}|{}", key->ToString(), Format(t)));
+					if (Net::Broadcast(kChannel, std::format("MOVE|{}|{}", key->ToString(), Format(t)))) {
+						SKSE::log::info("Shared knocked object {}", key->ToString());
+					}
 				}
 			}
 		}
@@ -657,6 +728,7 @@ namespace TS::ItemSync
 		auto* holder = RE::ScriptEventSourceHolder::GetSingleton();
 		holder->AddEventSink<RE::TESContainerChangedEvent>(EventSink::Get());
 		holder->AddEventSink<RE::TESGrabReleaseEvent>(EventSink::Get());
+		holder->AddEventSink<RE::TESActivateEvent>(EventSink::Get());
 		SKSE::log::info("Item sync installed");
 	}
 
