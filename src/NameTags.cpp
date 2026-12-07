@@ -260,6 +260,7 @@ namespace TS::NameTags
 		struct Label
 		{
 			RE::GFxValue field;
+			RE::GFxValue face;  // TextFormat with only font + size, re-applied after each update
 			bool         visible{ false };
 		};
 
@@ -322,14 +323,26 @@ namespace TS::NameTags
 				field.SetMember("filters", filters);
 			}
 
+			// Text set through htmlText doesn't pick up the "new text" format, so without
+			// this it falls back to a font the HUD doesn't have and shows as boxes.
+			RE::GFxValue face;
+			a_movie->CreateObject(&face, "TextFormat");
+			face.SetMember("font", "$EverywhereMediumFont");
+			face.SetMember("size", static_cast<double>(a_size));
+			face.SetMember("align", a_align);
+
 			field.SetMember("_visible", false);
-			auto [it, inserted] = g_labels.emplace(a_key, Label{ field, false });
+			auto [it, inserted] = g_labels.emplace(a_key, Label{ field, face, false });
 			return &it->second;
 		}
 
 		void Show(Label& a_label, const std::string& a_html, double a_x, double a_y)
 		{
 			a_label.field.SetTextHTML(a_html.c_str());
+			if (a_label.face.IsObject()) {
+				// Only font, size and alignment are set here, so the colours in the HTML stay.
+				a_label.field.Invoke("setTextFormat", nullptr, &a_label.face, 1);
+			}
 			a_label.field.SetMember("_x", a_x);
 			a_label.field.SetMember("_y", a_y);
 			if (!a_label.visible) {
