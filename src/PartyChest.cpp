@@ -47,9 +47,12 @@ namespace TS::PartyChest
 		Contents                 g_contents;
 		std::set<std::uint64_t>  g_seenOps;
 
-		RE::ObjectRefHandle g_openChest;   // our container while it's open
+		RE::ObjectRefHandle g_openChest;   // our container while it's open (main thread only)
 		RE::ObjectRefHandle g_chestRef;    // the one container we reuse all session (never deleted)
-		RE::FormID          g_openChestID{ 0 };
+		// Read from event threads, so these two are atomic.
+		std::atomic<RE::FormID> g_openChestID{ 0 };
+		std::atomic<bool>       g_isOpen{ false };
+		std::chrono::steady_clock::time_point g_openedAt{};
 		RE::TESObjectCONT*  g_chestBase{ nullptr };
 		// Only moves between the chest and the player's own inventory count as the
 		// player's; filling the chest or applying someone else's change moves items
@@ -98,7 +101,7 @@ namespace TS::PartyChest
 				if (fields.size() < 3 || std::from_chars(fields[2].data(), fields[2].data() + fields[2].size(), count).ec != std::errc{} || count <= 0) {
 					continue;
 				}
-				result.items[std::format("{}|{}", fields[0], fields[1])] = count;
+				result.items[ItemCodec::Canonical(std::format("{}|{}", fields[0], fields[1]))] += count;
 			}
 			return result;
 		}
@@ -123,8 +126,18 @@ namespace TS::PartyChest
 				return;
 			}
 			for (auto& [item, data] : ItemCodec::Entries(a_chest)) {
-				if (data.first > 0) {
-					a_chest->RemoveItem(item, data.first, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
+				auto& [count, lists] = data;
+				std::int32_t plain = count;
+				// Improved / renamed / enchanted items sit in their own stacks and are only
+				// removed when their extra data is passed in; otherwise they'd be left behind
+				// and show up again (duplicated) the next time the chest is opened.
+				for (auto* list : lists) {
+					const auto n = std::max(1, list->GetCount());
+					a_chest->RemoveItem(item, n, RE::ITEM_REMOVE_REASON::kRemove, list, nullptr);
+					plain -= n;
+				}
+				if (plain > 0) {
+					a_chest->RemoveItem(item, plain, RE::ITEM_REMOVE_REASON::kRemove, nullptr, nullptr);
 				}
 			}
 		}
@@ -137,8 +150,9 @@ namespace TS::PartyChest
 		}
 
 		// Applies one change to the list (and our open chest). Returns false if already seen.
-		bool ApplyOp(std::uint64_t a_op, const std::string& a_key, std::int32_t a_delta, bool a_toOpenChest)
+		bool ApplyOp(std::uint64_t a_op, const std::string& a_rawKey, std::int32_t a_delta, bool a_toOpenChest)
 		{
+			const auto a_key = ItemCodec::Canonical(a_rawKey);
 			{
 				std::scoped_lock lock(g_lock);
 				if (!g_seenOps.insert(a_op).second) {
@@ -195,11 +209,24 @@ namespace TS::PartyChest
 			return g_chestBase;
 		}
 
+		void Close();
+
 		void Open()
 		{
 			auto* player = RE::PlayerCharacter::GetSingleton();
-			if (!player || g_openChest) {
+			if (!player) {
 				return;
+			}
+			if (g_isOpen) {
+				// Still marked open but no container menu is showing (the activation never
+				// happened, or the close event was missed): tidy up instead of staying stuck.
+				auto* ui = RE::UI::GetSingleton();
+				const bool menuOpen = ui && ui->IsMenuOpen(RE::ContainerMenu::MENU_NAME);
+				if (menuOpen || std::chrono::steady_clock::now() - g_openedAt < std::chrono::seconds(3)) {
+					return;
+				}
+				SKSE::log::warn("Party chest was marked open with no menu showing; resetting");
+				Close();
 			}
 			// Offline, changes can't reach anyone, so the shared list would drift apart.
 			if (!Net::IsConnected()) {
@@ -252,6 +279,8 @@ namespace TS::PartyChest
 
 			g_openChest = chest->CreateRefHandle();
 			g_openChestID = chest->GetFormID();
+			g_isOpen = true;
+			g_openedAt = std::chrono::steady_clock::now();
 			// Give the new reference a frame to settle before opening it.
 			SKSE::GetTaskInterface()->AddTask([handle = g_openChest]() {
 				auto  ref = handle.get();
@@ -309,6 +338,7 @@ namespace TS::PartyChest
 			auto chest = g_openChest.get();
 			g_openChest.reset();
 			g_openChestID = 0;
+			g_isOpen = false;
 			g_snapshot.clear();
 			if (chest) {
 				// Empty it and hide it; it's reused next time instead of being deleted.
@@ -352,7 +382,7 @@ namespace TS::PartyChest
 					// Catch-up only: adopt a list that has seen more changes than ours,
 					// unless someone (us) has the chest open right now.
 					auto incoming = ParseSet(payload);
-					if (!incoming || g_openChest) {
+					if (!incoming || g_isOpen) {
 						return;
 					}
 					std::scoped_lock lock(g_lock);
@@ -400,7 +430,7 @@ namespace TS::PartyChest
 
 			RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event, RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
 			{
-				if (a_event && !a_event->opening && a_event->menuName == RE::ContainerMenu::MENU_NAME && g_openChest) {
+				if (a_event && !a_event->opening && a_event->menuName == RE::ContainerMenu::MENU_NAME && g_isOpen) {
 					SKSE::GetTaskInterface()->AddTask([]() { Close(); });
 				}
 				return RE::BSEventNotifyControl::kContinue;
@@ -408,7 +438,7 @@ namespace TS::PartyChest
 
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESContainerChangedEvent* a_event, RE::BSTEventSource<RE::TESContainerChangedEvent>*) override
 			{
-				const auto chestID = g_openChestID;
+				const RE::FormID chestID = g_openChestID;
 				if (!a_event || chestID == 0 || a_event->itemCount <= 0) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
@@ -479,8 +509,8 @@ namespace TS::PartyChest
 			a_intfc->ReadRecordData(key.data(), len);
 			std::int32_t count{};
 			a_intfc->ReadRecordData(count);
-			if (count > 0) {
-				contents.items[key] = count;
+			if (count > 0 && count < 1'000'000'000) {
+				contents.items[ItemCodec::Canonical(key)] += count;
 			}
 		}
 		std::scoped_lock lock(g_lock);
@@ -512,6 +542,7 @@ namespace TS::PartyChest
 		g_openChest.reset();
 		g_chestRef.reset();
 		g_openChestID = 0;
+		g_isOpen = false;
 		g_snapshot.clear();
 	}
 
