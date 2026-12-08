@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg/master/scripts/vcpkg.schema.json",
   "name": "togethersync",
-  "version-semver": "0.11.0",
+  "version-semver": "0.11.1",
   "description": "Shared quests and keys for Skyrim Together Reborn parties.",
   "license": "GPL-3.0-or-later",
   "supports": "windows & x64",
