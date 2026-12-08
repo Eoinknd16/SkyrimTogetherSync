@@ -7,26 +7,27 @@
 #include "Settings.h"
 #include "State.h"
 
-// The chest's contents are a list of (item, count), kept in every player's SKSE
-// co-save. Anyone can open it at any time, including several players at once.
+// The party chest is a real chest placed by TogetherSync.esp in a cell nobody can reach
+// (TogetherSync.esp|803). The hotkey opens it remotely from anywhere.
 //
-// Opening: a hidden, temporary container is spawned at the player, filled from the
-// list and activated, which shows the normal container menu.
+// Two ways to keep it the same for everyone (MCM "Who syncs the chest"):
 //
-// After every move in or out of that container, it is rescanned and the
-// difference is sent immediately as changes ("+2 Iron Ingot", "-1 Steel Sword").
-// Items are described with ItemCodec, so enchanted, improved, renamed and
-// player-made items keep everything that makes them unique. Everyone applies each change to their
-// list exactly once, and to their own temporary container if they have the chest
-// open right now, so open chests update live. Because changes are added up rather
-// than whole lists being overwritten, people using the chest at the same time don't
-// undo each other. The one thing that can't be prevented is two players taking the
-// very last of an item within a fraction of a second of each other.
+// 0 - Skyrim Together: it's a normal game chest, saved in each save like any other, and we
+//     only open it. The first time, whatever the old shared list held is moved into it.
+//
+// 1 - TogetherSync: the shared list (kept in every player's co-save) is the real contents.
+//     Opening empties the chest and fills it from the list; every move in or out is
+//     rescanned and sent as a change ("+2 Iron Ingot", "-1 Steel Sword"); everyone applies
+//     each change once, live, to their open chest too. Closing empties it again.
+//     Items are described with ItemCodec, so improved, renamed, enchanted and player-made
+//     items keep what makes them unique. Two players taking the very last of an item in
+//     the same instant is the one case this can't prevent.
 //
 // Wire format on channel "togethersync.chest.v1":
 //   OP|<opId>|<item key>|<+/-count>    one change (item key: see ItemCodec.h)
 //   SET|<version>\n<plugin>|<itemHex>|<count>\n...   full list, for catch-up only
 //   HELLO                                      sender loaded in; send SET
+//   MIGRATED                                   sender moved the old list into the real chest
 
 namespace TS::PartyChest
 {
@@ -48,12 +49,10 @@ namespace TS::PartyChest
 		std::set<std::uint64_t>  g_seenOps;
 
 		RE::ObjectRefHandle g_openChest;   // our container while it's open (main thread only)
-		RE::ObjectRefHandle g_chestRef;    // the one container we reuse all session (never deleted)
 		// Read from event threads, so these two are atomic.
 		std::atomic<RE::FormID> g_openChestID{ 0 };
 		std::atomic<bool>       g_isOpen{ false };
 		std::chrono::steady_clock::time_point g_openedAt{};
-		RE::TESObjectCONT*  g_chestBase{ nullptr };
 		// Only moves between the chest and the player's own inventory count as the
 		// player's; filling the chest or applying someone else's change moves items
 		// to/from "nowhere", so those events are ignored.
@@ -196,20 +195,56 @@ namespace TS::PartyChest
 
 		// ---- opening and closing ----
 
-		RE::TESObjectCONT* ChestBase()
-		{
-			if (!g_chestBase) {
-				if (auto* factory = RE::IFormFactory::GetConcreteFormFactoryByType<RE::TESObjectCONT>()) {
-					g_chestBase = factory->Create();
-					if (g_chestBase) {
-						g_chestBase->SetFullName("Party Chest");
-					}
-				}
-			}
-			return g_chestBase;
-		}
 
 		void Close();
+
+		// The party chest is a real chest in TogetherSync.esp, in a cell nobody can reach.
+		RE::TESObjectREFR* RealChest()
+		{
+			auto key = FormKey::Parse("TogetherSync.esp", "803");
+			return key ? key->Resolve<RE::TESObjectREFR>() : nullptr;
+		}
+
+		void ActivateLater(RE::TESObjectREFR* a_chest)
+		{
+			SKSE::GetTaskInterface()->AddTask([handle = a_chest->CreateRefHandle()]() {
+				auto  ref = handle.get();
+				auto* player = RE::PlayerCharacter::GetSingleton();
+				if (ref && player) {
+					ref->ActivateRef(player, 0, nullptr, 0, false);
+				}
+			});
+		}
+
+		// Mode "Skyrim Together": it's just a normal chest. We only open it, and once move
+		// whatever the old shared list held into it.
+		void OpenNative(RE::TESObjectREFR* a_chest)
+		{
+			Contents old;
+			{
+				std::scoped_lock lock(g_lock);
+				old = g_contents;
+			}
+			if (!old.items.empty() && ItemCodec::Entries(a_chest).empty()) {
+				std::int32_t moved = 0;
+				for (const auto& [key, count] : old.items) {
+					if (count > 0 && ItemCodec::AddTo(a_chest, key, count)) {
+						moved += count;
+					}
+				}
+				{
+					// Empty list with a higher version, so the others drop their copy too
+					// (and nobody moves the same items in twice).
+					std::scoped_lock lock(g_lock);
+					g_contents.items.clear();
+					g_contents.version = old.version + 1;
+				}
+				Net::Broadcast(kChannel, "MIGRATED");
+				Notify(std::format("Party chest: moved {} item(s) from the old party chest into the new one", moved));
+				SKSE::log::info("Party chest: moved {} item(s) from the old shared list into the real chest", moved);
+			}
+			ActivateLater(a_chest);
+		}
 
 		void Open()
 		{
@@ -228,33 +263,26 @@ namespace TS::PartyChest
 				SKSE::log::warn("Party chest was marked open with no menu showing; resetting");
 				Close();
 			}
-			// Offline, changes can't reach anyone, so the shared list would drift apart.
+			if (!player->GetParentCell() || !player->Is3DLoaded()) {
+				return;
+			}
+			RE::NiPointer<RE::TESObjectREFR> chest{ RealChest() };
+			if (!chest) {
+				Notify("Party chest: TogetherSync.esp isn't enabled");
+				return;
+			}
+			if (Settings::Get().partyChestMode != 1) {
+				OpenNative(chest.get());
+				return;
+			}
+			// Mode "TogetherSync": offline, changes can't reach anyone, so the lists would drift apart.
 			if (!Net::IsConnected()) {
 				Notify("Party chest: connect to the Skyrim Together server first");
 				return;
 			}
-			if (!player->GetParentCell() || !player->Is3DLoaded()) {
-				return;
-			}
-			// Reuse the same container every time. Creating and deleting one per opening
-			// left other systems (QuickLoot, Skyrim Together's container sync, the menu)
-			// holding pointers into a deleted container, which corrupted memory.
-			RE::NiPointer<RE::TESObjectREFR> chest = g_chestRef.get();
-			if (chest && !chest->IsDeleted()) {
-				chest->MoveTo(player);
-				if (chest->IsDisabled()) {
-					chest->Enable(false);
-				}
-				ClearChest(chest.get());
-			} else {
-				auto* base = ChestBase();
-				chest = base ? player->PlaceObjectAtMe(base, false) : nullptr;
-				if (!chest) {
-					Notify("TogetherSync: couldn't create the party chest");
-					return;
-				}
-				g_chestRef = chest->CreateRefHandle();
-			}
+			// Mode "TogetherSync": the shared list is the real contents; the chest only shows
+			// it while open, so start from empty and fill it.
+			ClearChest(chest.get());
 
 			std::map<std::string, std::int32_t> items;
 			{
@@ -281,14 +309,7 @@ namespace TS::PartyChest
 			g_openChestID = chest->GetFormID();
 			g_isOpen = true;
 			g_openedAt = std::chrono::steady_clock::now();
-			// Give the new reference a frame to settle before opening it.
-			SKSE::GetTaskInterface()->AddTask([handle = g_openChest]() {
-				auto  ref = handle.get();
-				auto* player = RE::PlayerCharacter::GetSingleton();
-				if (ref && player) {
-					ref->ActivateRef(player, 0, nullptr, 0, false);
-				}
-			});
+			ActivateLater(chest.get());
 		}
 
 		// Compares the open chest with the last scan and sends the difference.
@@ -341,9 +362,8 @@ namespace TS::PartyChest
 			g_isOpen = false;
 			g_snapshot.clear();
 			if (chest) {
-				// Empty it and hide it; it's reused next time instead of being deleted.
+				// Empty again: in this mode the shared list is the real contents.
 				ClearChest(chest.get());
-				chest->Disable();
 			}
 		}
 
@@ -377,6 +397,14 @@ namespace TS::PartyChest
 					if (ApplyOp(id, key, delta, true)) {
 						Notify(std::format("{} {} {} the party chest", DisplayName(in.senderName),
 							delta > 0 ? "put" : "took", Describe(key, std::abs(delta)) + (delta > 0 ? " in" : " from")));
+					}
+				} else if (payload == "MIGRATED") {
+					// Someone moved the old shared list into the real chest: drop our copy.
+					std::scoped_lock lock(g_lock);
+					if (!g_contents.items.empty()) {
+						g_contents.items.clear();
+						++g_contents.version;
+						SKSE::log::info("Party chest: old shared list cleared ({} moved it into the new chest)", DisplayName(in.senderName));
 					}
 				} else if (payload.starts_with("SET|")) {
 					// Catch-up only: adopt a list that has seen more changes than ours,
@@ -540,7 +568,6 @@ namespace TS::PartyChest
 	void OnGameReady()
 	{
 		g_openChest.reset();
-		g_chestRef.reset();
 		g_openChestID = 0;
 		g_isOpen = false;
 		g_snapshot.clear();
