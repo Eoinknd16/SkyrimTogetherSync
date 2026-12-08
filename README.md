@@ -16,7 +16,7 @@ An SKSE plugin for **Skyrim Together Reborn** that lets the whole party share pr
 - **Party HUD.** Everyone's health, magicka and stamina, and where they are, in the corner of your screen.
 - **Pings.** Press F8 to mark what you're looking at (or your own spot) for the whole party for 15 seconds.
 - **Settings menu.** Everything can be changed in-game under Esc > Mod Configuration > TogetherSync.
-- **Party chest.** Press F7 anywhere to open a shared chest. Whatever anyone puts in, everyone can take out, and the others see "Eoin put Iron Sword x2 in the party chest". Several people can have it open at once; changes show up live in everyone's open chest.
+- **Party chest.** Press F7 anywhere to open the party chest: a real chest added by TogetherSync.esp, kept in a room nobody can reach. In the MCM ("Who syncs the chest") everyone picks the same option: **Skyrim Together** (default) treats it as a normal game chest and lets Skyrim Together keep it in sync; **TogetherSync** sends every change itself, so whatever anyone puts in, everyone can take out, live, even with several people in it at once. The first time it's opened after updating, anything in the old party chest is moved into it.
 - **Catch-up.** When someone loads in or turns up in your world, they receive everyone's quest progress, keys, map discoveries and ingredient knowledge.
 
 > **Status: experimental.** Built for a private group and not yet tested in-game. Back up your saves.
@@ -56,7 +56,7 @@ TogetherSync listens for the game's own quest-stage, quest-start and item-pickup
 - **NPC dialogue and scenes still belong to the party leader's world** in Skyrim Together. Non-leaders can now progress quests, but other players might not see the conversation play out.
 - Unlocks reach other players when they next load the area containing that door or chest. Unlocks from before you installed TogetherSync (or from a session you missed) aren't caught up.
 - Name tags only show for players in the same worldspace (e.g. both outdoors in Skyrim) or the same interior. Tags of players far away come from position updates sent four times a second, so they move in small steps until that player's character is nearby.
-- Party chest: if two players take the very last of an item within a split second of each other, both may get it. The chest is kept in each player's save; if saves disagree, the most recently changed copy wins.
+- Party chest (TogetherSync mode): if two players take the very last of an item within a split second of each other, both may get it. The chest is kept in each player's save; if saves disagree, the most recently changed copy wins.
 - Shared homes cover interior houses (Breezehome, Honeyside, Proudspire Manor, etc.) and the inside of Hearthfire homes. Hearthfire exteriors built on the land aren't shared yet. A house's state is shared when its owner is inside it, so the owner needs to visit once after an upgrade.
 - World items: if two players pick up the same item at the same moment, both may keep it. Knocked-over objects are sent by whichever player is closest, once they stop moving; mid-flight motion isn't synced.
 - Every toggle is in the settings menu, so you can switch off anything your group doesn't like.

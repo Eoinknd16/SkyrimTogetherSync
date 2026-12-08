@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TogetherSync
-	VERSION 0.10.7
+	VERSION 0.11.0
 	LANGUAGES CXX
 )
 
