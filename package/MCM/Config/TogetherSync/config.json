@@ -205,6 +205,16 @@
           }
         },
         {
+          "id": "iMode:PartyChest",
+          "text": "Who syncs the chest",
+          "help": "Skyrim Together: the party chest is a normal chest and Skyrim Together keeps it in sync. TogetherSync: TogetherSync sends every change to the others. Try Skyrim Together first; if items don't show up for the others, everyone switches to TogetherSync. Everyone must use the same setting.",
+          "type": "enum",
+          "valueOptions": {
+            "options": ["Skyrim Together", "TogetherSync"],
+            "sourceType": "ModSettingInt"
+          }
+        },
+        {
           "id": "iHotkey:PartyChest",
           "text": "Open party chest",
           "help": "Key that opens the party chest.",
