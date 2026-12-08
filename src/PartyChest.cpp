@@ -201,8 +201,47 @@ namespace TS::PartyChest
 		// The party chest is a real chest in TogetherSync.esp, in a cell nobody can reach.
 		RE::TESObjectREFR* RealChest()
 		{
-			auto key = FormKey::Parse("TogetherSync.esp", "803");
-			return key ? key->Resolve<RE::TESObjectREFR>() : nullptr;
+			static bool logged = false;
+			auto*       handler = RE::TESDataHandler::GetSingleton();
+			const auto* plugin = handler ? handler->LookupModByName("TogetherSync.esp") : nullptr;
+			if (!plugin || plugin->GetCompileIndex() == 0xFF) {
+				if (!logged) {
+					SKSE::log::warn("Party chest: TogetherSync.esp is not in the load order");
+					logged = true;
+				}
+				return nullptr;
+			}
+			// 1) Our own resolver (handles ESL-flagged plugins in full slots).
+			if (auto key = FormKey::Parse("TogetherSync.esp", "803")) {
+				if (auto* ref = key->Resolve<RE::TESObjectREFR>()) {
+					return ref;
+				}
+			}
+			// 2) The game's own ID for it, straight from where the plugin is loaded.
+			const auto index = plugin->GetCompileIndex();
+			const RE::FormID id = index == 0xFE ?
+			                          0xFE000000 | (static_cast<RE::FormID>(plugin->GetSmallFileCompileIndex()) << 12) | 0x803 :
+			                          (static_cast<RE::FormID>(index) << 24) | 0x803;
+			auto* form = RE::TESForm::LookupByID(id);
+			if (auto* ref = form ? form->As<RE::TESObjectREFR>() : nullptr) {
+				return ref;
+			}
+			// 3) CommonLib's lookup.
+			if (auto* ref = handler->LookupForm<RE::TESObjectREFR>(0x803, "TogetherSync.esp")) {
+				return ref;
+			}
+			if (!logged) {
+				auto* base = handler->LookupForm(0x801, "TogetherSync.esp");
+				auto* cell = handler->LookupForm(0x802, "TogetherSync.esp");
+				auto* quest = handler->LookupForm(0x800, "TogetherSync.esp");
+				SKSE::log::warn("Party chest: chest reference not found. plugin index {:02X} light index {:03X}, "
+				                "looked up {:08X} -> {} (type {}), base {}, cell {}, quest {}",
+					index, plugin->GetSmallFileCompileIndex(), id, form ? "found" : "nothing",
+					form ? static_cast<int>(form->GetFormType()) : -1, base ? "found" : "missing",
+					cell ? "found" : "missing", quest ? "found" : "missing");
+				logged = true;
+			}
+			return nullptr;
 		}
 
 		void ActivateLater(RE::TESObjectREFR* a_chest)
@@ -268,7 +307,7 @@ namespace TS::PartyChest
 			}
 			RE::NiPointer<RE::TESObjectREFR> chest{ RealChest() };
 			if (!chest) {
-				Notify("Party chest: TogetherSync.esp isn't enabled");
+				Notify("Party chest: couldn't find the party chest (see TogetherSync.log)");
 				return;
 			}
 			if (Settings::Get().partyChestMode != 1) {
