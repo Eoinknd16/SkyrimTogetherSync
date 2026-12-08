@@ -60,8 +60,10 @@ namespace TS
 			if (!handler) {
 				return nullptr;
 			}
-			const auto* plugin = handler->LookupLoadedModByName(file);
-			if (!plugin) {
+			// LookupModByName covers every plugin, light (ESL) ones included.
+			// (LookupLoadedModByName only searches regular plugins, so ESL plugins never matched.)
+			const auto* plugin = handler->LookupModByName(file);
+			if (!plugin || plugin->GetCompileIndex() == 0xFF) {
 				return nullptr;  // that plugin isn't loaded in this game
 			}
 
