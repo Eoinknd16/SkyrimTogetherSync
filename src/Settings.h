@@ -50,6 +50,10 @@ namespace TS
 		// [PartyChest]
 		bool partyChest{ true };
 		int  partyChestKey{ 0x41 };  // F7 (DirectInput scan code)
+		// Who keeps the party chest's contents the same for everyone:
+		// 0 = Skyrim Together (it's a normal chest; TogetherSync only opens it)
+		// 1 = TogetherSync (shared list, sent as changes)
+		int  partyChestMode{ 0 };
 
 		// [Quests]
 		// When false, a remote stage lower than our current stage is ignored, so a late
