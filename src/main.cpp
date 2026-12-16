@@ -63,7 +63,6 @@ namespace
 		TS::State::inGame = true;
 		TS::WorldSync::OnGameReady();
 		TS::NewsFeed::OnGameReady();
-		TS::PartyChest::OnGameReady();
 		TS::WordSync::OnGameReady();
 		TS::HouseSync::OnGameReady();
 		TS::ItemSync::OnGameReady();
@@ -75,14 +74,12 @@ namespace
 		TS::QuestSync::SendHello();
 		TS::KeySync::SendHello();
 		TS::WorldSync::SendHello();
-		TS::PartyChest::SendHello();
 		TS::WordSync::SendHello();
 		TS::HouseSync::SendHello();
 		TS::ItemSync::SendHello();
 		TS::QuestSync::BroadcastSnapshot();
 		TS::KeySync::BroadcastSnapshot();
 		TS::WorldSync::BroadcastSnapshot();
-		TS::PartyChest::BroadcastSnapshot();
 		TS::WordSync::BroadcastSnapshot();
 		TS::HouseSync::BroadcastSnapshot();
 		TS::ItemSync::BroadcastSnapshot();
@@ -109,7 +106,6 @@ namespace
 					TS::QuestSync::BroadcastSnapshot();
 					TS::KeySync::BroadcastSnapshot();
 					TS::WorldSync::BroadcastSnapshot();
-					TS::PartyChest::BroadcastSnapshot();
 					TS::WordSync::BroadcastSnapshot();
 					TS::HouseSync::BroadcastSnapshot();
 					TS::ItemSync::BroadcastSnapshot();

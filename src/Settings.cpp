@@ -175,7 +175,6 @@ namespace TS
 
 			Read(p, L"PartyChest", L"bEnabled", fresh.partyChest);
 			Read(p, L"PartyChest", L"iHotkey", fresh.partyChestKey);
-			Read(p, L"PartyChest", L"iMode", fresh.partyChestMode);
 
 			Read(p, L"Quests", L"bAllowLowerStages", fresh.allowLowerStages);
 			Read(p, L"Quests", L"bIncludeMiscQuests", fresh.includeMiscQuests);
@@ -201,8 +200,8 @@ namespace TS
 			syncWords, syncHouses, houseOwner, syncMapMarkers, syncLocks, syncAlchemy, newsFeed, newsLevels, newsSpells, newsLocations, newsCleared);
 		SKSE::log::info("Settings: nameTags={} distance={} maxMeters={} fontSize={} partyHud={} pings={} pingKey={}",
 			nameTags, nameTagDistance, nameTagMaxMeters, nameTagFontSize, partyHud, pings, pingKey);
-		SKSE::log::info("Settings: partyChest={} hotkey={} chestMode={} items={} movedObjects={}", partyChest, partyChestKey,
-			partyChestMode == 1 ? "TogetherSync" : "Skyrim Together", syncItems, syncMovedObjects);
+		SKSE::log::info("Settings: chest={} hotkey={} items={} movedObjects={}", partyChest, partyChestKey,
+			syncItems, syncMovedObjects);
 	}
 
 	bool Settings::ReloadIfChanged()

@@ -1,21 +1,15 @@
 #pragma once
 
-// A shared party chest, opened anywhere with a hotkey. Whatever anyone puts in,
-// everyone can take out.
+// Your own chest, opened anywhere with a hotkey (F7). Personal: nothing is shared.
 namespace TS::PartyChest
 {
 	inline constexpr std::uint32_t kRecordType = 'CHST';
 
-	// Save-game record (see Serialization.cpp).
+	// Save-game record (see Serialization.cpp): only what's left of the old shared chest.
 	void Save(SKSE::SerializationInterface* a_intfc);
 	void Load(SKSE::SerializationInterface* a_intfc, std::uint32_t a_version);
 	void Revert();
 
 	// Call once after kDataLoaded.
 	void Install();
-
-	// Game thread only.
-	void OnGameReady();
-	void BroadcastSnapshot();
-	void SendHello();
 }
