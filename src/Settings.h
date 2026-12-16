@@ -47,13 +47,9 @@ namespace TS
 		std::string  houseOwner;
 		std::int64_t houseOwnerChanged{ 0 };  // when it was last chosen (unix seconds), newest wins
 
-		// [PartyChest]
+		// [PartyChest] (your own chest; personal since 0.12)
 		bool partyChest{ true };
 		int  partyChestKey{ 0x41 };  // F7 (DirectInput scan code)
-		// Who keeps the party chest's contents the same for everyone:
-		// 0 = Skyrim Together (it's a normal chest; TogetherSync only opens it)
-		// 1 = TogetherSync (shared list, sent as changes)
-		int  partyChestMode{ 0 };
 
 		// [Quests]
 		// When false, a remote stage lower than our current stage is ignored, so a late

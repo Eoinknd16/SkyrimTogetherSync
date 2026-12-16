@@ -192,32 +192,22 @@
           }
         },
         {
-          "text": "Party chest",
+          "text": "Personal chest",
           "type": "header"
         },
         {
           "id": "bEnabled:PartyChest",
-          "text": "Party chest",
-          "help": "A shared chest you can open anywhere.",
+          "text": "Personal chest",
+          "help": "Your own chest, opened anywhere with a key. Only you can use it. To give items to other players, use the TogetherTrade mod.",
           "type": "toggle",
           "valueOptions": {
             "sourceType": "ModSettingBool"
           }
         },
         {
-          "id": "iMode:PartyChest",
-          "text": "Who syncs the chest",
-          "help": "Skyrim Together: the party chest is a normal chest and Skyrim Together keeps it in sync. TogetherSync: TogetherSync sends every change to the others. Try Skyrim Together first; if items don't show up for the others, everyone switches to TogetherSync. Everyone must use the same setting.",
-          "type": "enum",
-          "valueOptions": {
-            "options": ["Skyrim Together", "TogetherSync"],
-            "sourceType": "ModSettingInt"
-          }
-        },
-        {
           "id": "iHotkey:PartyChest",
-          "text": "Open party chest",
-          "help": "Key that opens the party chest.",
+          "text": "Open chest",
+          "help": "Key that opens your chest.",
           "type": "keymap",
           "ignoreConflicts": false,
           "valueOptions": {
