@@ -18,7 +18,10 @@ namespace TS::Beta
 		using Clock = std::chrono::steady_clock;
 		constexpr char channel[] = "togethersync.beta.v1";
 		std::uint64_t connection{}, serial{};
-		Clock::time_point nextScan{}, nextHello{};
+		Clock::time_point nextScan{}, nextHello{}, nextPulse{};
+		std::map<std::uint64_t, Clock::time_point> peers;
+		std::uint64_t source{};
+		bool IsSource() { return source && source == connection; }
 		std::map<std::uint64_t, std::uint64_t> seen;
 		std::map<RE::FormID, Clock::time_point> corrected;
 		struct Watch {
@@ -151,8 +154,11 @@ namespace TS::Beta
 				auto f = SplitFields(m.payload);
 				std::uint64_t seq{};
 				if (f.size() < 4 || !BetaRules::Read(f[1], seq) || seq <= seen[m.sender]) return;
-				if (f[0]=="BUILD" && f.size()==4) {
-					if (cfg.diagnostics) SKSE::log::info("TogetherSync peer {} build {} reference client {}",m.senderName,f[2],f[3]);
+				if (f[0]=="BUILD" && f.size()==4 && f[2]=="0.13-beta.2") {
+					auto first = !peers.contains(m.sender);
+					peers[m.sender]=Clock::now();
+					if (first) nextPulse={};
+					if (first && cfg.diagnostics) SKSE::log::info("TogetherSync peer {} build {} reference client {}",m.senderName,f[2],f[3]);
 					seen[m.sender]=seq;
 					return;
 				}
@@ -168,7 +174,7 @@ namespace TS::Beta
 					replaying = false;
 					return;
 				}
-				if (cfg.actorSource || cfg.actorSourceName.empty() || m.senderName != cfg.actorSourceName) return;
+				if (m.sender != source || !peers.contains(m.sender) || Clock::now()-peers.at(m.sender)>10s) return;
 				if (f[0] == "BROKEN" && f.size()==4 && cfg.destruction && !ref->IsDestroyed()) {
 					const auto health=BreakableHealth(ref);
 					if (health && !damageRequested.contains(ref->GetFormID()) &&
@@ -211,7 +217,7 @@ namespace TS::Beta
 			auto& cfg = Settings::Get();
 			auto* player = RE::PlayerCharacter::GetSingleton();
 			auto* tes = RE::TES::GetSingleton();
-			if (!player || !tes || !(cfg.actorSource || cfg.diagnostics || cfg.recovery)) return;
+			if (!player || !tes || !(IsSource() || cfg.diagnostics || cfg.recovery)) return;
 			auto now = Clock::now();
 			std::set<RE::FormID> active;
 			std::vector<std::string> reports;
@@ -225,7 +231,7 @@ namespace TS::Beta
 				const bool combat = actor->IsInCombat();
 				auto seat = actor->GetOccupiedFurniture().get();
 				const auto pos = actor->GetPosition();
-				if (cfg.actorSource && (seat || dead || combat)) {
+				if (IsSource() && (seat || dead || combat)) {
 					auto furniture = seat ? Key(seat.get()) : "";
 					if (furniture.empty()) furniture = "-|0";
 					const std::string_view kind = dead ? "D" : combat ? "C" : FurnitureState(actor);
@@ -265,7 +271,7 @@ namespace TS::Beta
 		static Activation sink;
 		RE::ScriptEventSourceHolder::GetSingleton()->AddEventSink<RE::TESActivateEvent>(&sink);
 		Net::RegisterChannel(channel, Receive);
-		SKSE::log::info("TogetherSync 0.13 beta enabled");
+		SKSE::log::info("TogetherSync 0.13 beta 2 enabled");
 	}
 
 	void Reset()
@@ -273,6 +279,9 @@ namespace TS::Beta
 		++epoch;
 		connection = 0;
 		seen.clear();
+		peers.clear();
+		source=0;
+		nextPulse={};
 		corrected.clear();
 		watch.clear();
 		captions.clear();
@@ -296,18 +305,34 @@ namespace TS::Beta
 		}
 		if (!connection) return;
 		auto now = Clock::now();
+		if (now >= nextPulse) {
+			nextPulse = now + 3s;
+			Net::Broadcast(channel,std::format("BUILD|{}|0.13-beta.2|{}",++serial,IsSource()));
+		}
+		if (now >= nextScan) {
+			auto selected=connection;
+			std::erase_if(peers,[&](const auto& peer){ return now-peer.second>10s; });
+			for (auto& [peer,last] : peers) {
+				auto* proxy=RE::TESForm::LookupByID<RE::Actor>(Net::ResolveProxy(peer));
+				selected=BetaRules::SelectSource(selected,peer,Nearby(proxy,4000),now-last<=10s);
+			}
+			if (selected!=source) {
+				source=selected;
+				captions.clear();
+				SKSE::log::info("Automatic NPC reference connection {}",source);
+			}
+		}
 		if (now >= nextHello) {
-			Net::Broadcast(channel,std::format("BUILD|{}|0.13-beta.1|{}",++serial,Settings::Get().actorSource));
 			QuestSync::SendHello();
 			ItemSync::SendHello();
 			nextHello = now + 90s;
 		}
 		QuestSync::Tick();
-		if (now >= nextBreakables && Settings::Get().actorSource && Settings::Get().destruction) {
+		if (now >= nextBreakables && IsSource() && Settings::Get().destruction) {
 			nextBreakables = now + 10s;
 			ShareBroken();
 		}
-		if (now >= nextLine && Settings::Get().actorSource && Settings::Get().dialogue) {
+		if (now >= nextLine && IsSource() && Settings::Get().dialogue) {
 			nextLine = now + 500ms;
 			ShareLines();
 		}

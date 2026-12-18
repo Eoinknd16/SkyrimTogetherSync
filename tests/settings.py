@@ -16,6 +16,6 @@ assert len(set(keys)) == len(keys)
 assert set(keys) == {k + ":Beta" for k in cfg["Beta"] if k.startswith("b")}
 source = (root / "src/Settings.cpp").read_text()
 assert set(re.findall(r'Read\(p, L"Beta", L"(\w+)"', source)) == set(cfg["Beta"])
-assert {k for k,v in cfg["Beta"].items() if v=="1"} == {"bLiveMotion","bDiagnostics","bNativeFirst"}
+assert {k for k,v in cfg["Beta"].items() if v=="1"} == {"bLiveMotion","bDiagnostics","bNativeFirst","bSeats","bCorpses","bDialogue"}
 assert all(v=="" for k,v in cfg["Beta"].items() if k.startswith("s"))
 print("Beta settings passed:", len(keys), "switches")
