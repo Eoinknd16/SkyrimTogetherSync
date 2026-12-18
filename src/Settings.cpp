@@ -141,7 +141,6 @@ namespace TS
 			Read(p, L"Beta", L"bLiveMotion", fresh.liveMotion);
 			Read(p, L"Beta", L"bDialogue", fresh.dialogue);
 			Read(p, L"Beta", L"bDiagnostics", fresh.diagnostics);
-			Read(p, L"Beta", L"bActorSource", fresh.actorSource);
 			Read(p, L"Beta", L"bSeats", fresh.seats);
 			Read(p, L"Beta", L"bCorpses", fresh.corpses);
 			Read(p, L"Beta", L"bRecovery", fresh.recovery);
@@ -153,7 +152,6 @@ namespace TS
 			Read(p, L"Beta", L"sQuestAllowlist", fresh.questAllowlist);
 			Read(p, L"Beta", L"sRecoveryRefs", fresh.recoveryRefs);
 			Read(p, L"Beta", L"sActivators", fresh.activators);
-			Read(p, L"Beta", L"sActorSourceName", fresh.actorSourceName);
 			Read(p, L"General", L"bSyncQuests", fresh.syncQuests);
 			Read(p, L"General", L"bSyncQuestStarts", fresh.syncQuestStarts);
 			Read(p, L"General", L"bSyncKeys", fresh.syncKeys);
