@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TogetherSync
-	VERSION 0.12.0
+	VERSION 0.13.0
 	LANGUAGES CXX
 )
 
@@ -27,6 +27,7 @@ include("${COMMONLIB_SRC_DIR}/cmake/CommonLibSSE.cmake")
 
 set(SOURCES
 	src/main.cpp
+	src/Beta.cpp
 	src/Net.cpp
 	src/QuestSync.cpp
 	src/KeySync.cpp

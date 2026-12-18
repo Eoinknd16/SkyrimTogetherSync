@@ -101,10 +101,11 @@ namespace TS
 			for (const char c : *raw + ",") {
 				if (c == ',') {
 					if (!item.empty()) {
-						a_value.insert(item);
+						const auto first = item.find_first_not_of(" \t");
+						if (first != std::string::npos) a_value.insert(item.substr(first, item.find_last_not_of(" \t") - first + 1));
 					}
 					item.clear();
-				} else if (!std::isspace(static_cast<unsigned char>(c))) {
+				} else {
 					item.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
 				}
 			}
@@ -137,6 +138,19 @@ namespace TS
 				continue;
 			}
 			const auto p = file.wstring();
+			Read(p, L"Beta", L"bLiveMotion", fresh.liveMotion);
+			Read(p, L"Beta", L"bDiagnostics", fresh.diagnostics);
+			Read(p, L"Beta", L"bActorSource", fresh.actorSource);
+			Read(p, L"Beta", L"bSeats", fresh.seats);
+			Read(p, L"Beta", L"bCorpses", fresh.corpses);
+			Read(p, L"Beta", L"bRecovery", fresh.recovery);
+			Read(p, L"Beta", L"bInteractions", fresh.interactions);
+			Read(p, L"Beta", L"bObjectives", fresh.objectives);
+			Read(p, L"Beta", L"bNativeFirst", fresh.nativeFirst);
+			Read(p, L"Beta", L"sQuestAllowlist", fresh.questAllowlist);
+			Read(p, L"Beta", L"sRecoveryRefs", fresh.recoveryRefs);
+			Read(p, L"Beta", L"sActivators", fresh.activators);
+			Read(p, L"Beta", L"sActorSourceName", fresh.actorSourceName);
 			Read(p, L"General", L"bSyncQuests", fresh.syncQuests);
 			Read(p, L"General", L"bSyncQuestStarts", fresh.syncQuestStarts);
 			Read(p, L"General", L"bSyncKeys", fresh.syncKeys);

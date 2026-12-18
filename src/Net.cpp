@@ -210,7 +210,9 @@ namespace TS::Net
 		return g_api != nullptr;
 	}
 
-	bool IsConnected() noexcept
+	bool IsConnected() noexcept { return Connection() != 0; }
+
+	STRPM::ConnectionID Connection()
 	{
 		const STRPM::MessagingInterface* api = nullptr;
 		{
@@ -221,7 +223,7 @@ namespace TS::Net
 			return false;
 		}
 		STRPM::ConnectionID id = 0;
-		return api->getLocalConnectionID(&id) == STRPM::Result::kOk && id != 0;
+		return api->getLocalConnectionID(&id) == STRPM::Result::kOk ? id : 0;
 	}
 
 	void RegisterChannel(const char* a_channel, Handler a_handler)

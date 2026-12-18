@@ -15,6 +15,7 @@ namespace TS::ItemSync
 
 	// Game thread only.
 	void OnGameReady();
+	void ResetMotion();
 	void Tick();
 	void BroadcastSnapshot();
 	void SendHello();
