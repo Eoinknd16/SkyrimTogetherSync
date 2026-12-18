@@ -139,6 +139,7 @@ namespace TS
 			}
 			const auto p = file.wstring();
 			Read(p, L"Beta", L"bLiveMotion", fresh.liveMotion);
+			Read(p, L"Beta", L"bDialogue", fresh.dialogue);
 			Read(p, L"Beta", L"bDiagnostics", fresh.diagnostics);
 			Read(p, L"Beta", L"bActorSource", fresh.actorSource);
 			Read(p, L"Beta", L"bSeats", fresh.seats);

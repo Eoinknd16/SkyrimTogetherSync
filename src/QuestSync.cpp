@@ -135,11 +135,12 @@ namespace TS::QuestSync
 				}
 			}
 
+			if (Busy(a_quest) || Visited(a_quest, a_stage)) return false;
 			{
 				std::scoped_lock lock(g_echoLock);
 				g_appliedStages.insert({ a_quest->GetFormID(), a_stage });
 			}
-			if (a_quest->IsStarting() || !a_quest->SetStage(a_stage)) {
+			if (!a_quest->SetStage(a_stage)) {
 				ConsumeEcho(a_quest->GetFormID(), a_stage);
 				SKSE::log::warn("SetStage({}) failed for {}", a_stage, FormName(a_quest));
 				return false;
@@ -152,7 +153,7 @@ namespace TS::QuestSync
 		{
 			if (q->IsCompleted() || Visited(q, stage) || waiting.size() >= 256) return;
 			for (const auto& d : waiting) if (d.quest == q->GetFormID() && d.stage == stage) return;
-			waiting.push_back({ q->GetFormID(), stage, Clock::now()+60s, q->currentInstanceID });
+			waiting.push_back({ q->GetFormID(), stage, Clock::now()+60s, q->IsEnabled() ? static_cast<std::uint32_t>(q->currentInstanceID) : 0u });
 		}
 
 		void HandleStage(const std::vector<std::string_view>& a_fields, const std::string& a_sender)
@@ -162,7 +163,7 @@ namespace TS::QuestSync
 			}
 			const auto key = FormKey::Parse(a_fields[1], a_fields[2]);
 			std::uint16_t stage{};
-			if (!key || std::from_chars(a_fields[3].data(), a_fields[3].data() + a_fields[3].size(), stage).ec != std::errc{}) {
+			if (!key || !BetaRules::Read(a_fields[3], stage)) {
 				return;
 			}
 			auto* quest = key->Resolve<RE::TESQuest>();
@@ -183,7 +184,7 @@ namespace TS::QuestSync
 			}
 			const auto key = FormKey::Parse(a_fields[1], a_fields[2]);
 			auto*      quest = key ? key->Resolve<RE::TESQuest>() : nullptr;
-			if (!quest || !IsShareable(quest) || quest->IsEnabled() || quest->IsCompleted()) {
+			if (!quest || !IsShareable(quest) || quest->IsEnabled() || quest->IsCompleted() || Busy(quest) || quest->eventID != RE::QuestEvent::kNone) {
 				return;
 			}
 			{
@@ -215,11 +216,11 @@ namespace TS::QuestSync
 				}
 				const auto    key = FormKey::Parse(fields[0], fields[1]);
 				std::uint16_t stage{};
-				if (!key || std::from_chars(fields[2].data(), fields[2].data() + fields[2].size(), stage).ec != std::errc{}) {
+				if (!key || !BetaRules::Read(fields[2], stage)) {
 					continue;
 				}
 				auto* quest = key->Resolve<RE::TESQuest>();
-				// Catch-up only ever moves quests forward, regardless of bAllowLowerStages.
+				// Only explicitly listed quests can catch up out of order.
 				if (quest && IsShareable(quest) && !Visited(quest,stage)) {
 					// Legacy snapshots only describe one stage. Require an explicit
 					// opt-in before jumping an unstarted quest to its latest stage.

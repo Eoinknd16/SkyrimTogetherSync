@@ -8,6 +8,7 @@ namespace TS
 	struct Settings
 	{
 		bool liveMotion{ true };
+		bool dialogue{ false };
 		bool diagnostics{ true };
 		bool actorSource{ false };
 		bool seats{ false };

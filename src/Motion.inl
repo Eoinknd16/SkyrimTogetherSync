@@ -4,7 +4,7 @@ constexpr char motionChannel[] = "togethersync.motion.v1";
 struct Motion {
 	RE::ObjectRefHandle handle;
 	Transform previous{}, target{};
-	MotionClock::time_point sampled{}, sent{}, expires{}, released{}, received{};
+	MotionClock::time_point sampled{}, sent{}, expires{}, released{}, received{}, finalUntil{};
 	std::uint64_t owner{}, seq{};
 	unsigned priority{};
 	bool held{};
@@ -24,7 +24,7 @@ bool Eligible(RE::TESObjectREFR* r)
 {
 	auto* player = RE::PlayerCharacter::GetSingleton();
 	return player && r && !r->IsDeleted() && !r->IsDisabled() && r->Is3DLoaded() &&
-		IsMovableObject(r) && PlaceOf(r) == motionPlace && player->GetPosition().GetDistance(r->GetPosition()) < 2200;
+		IsMovableObject(r) && !r->HasQuestObject() && PlaceOf(r) == motionPlace && player->GetPosition().GetDistance(r->GetPosition()) < 2200;
 }
 
 Motion& Track(RE::TESObjectREFR* ref)
@@ -41,11 +41,24 @@ Motion& Track(RE::TESObjectREFR* ref)
 
 void GrabMotion(RE::TESObjectREFR* ref, bool held)
 {
-	if (!EnabledMotion() || !IsMovableObject(ref)) return;
+	if (!EnabledMotion() || !ref || !IsMovableObject(ref) || ref->HasQuestObject()) return;
 	auto& m = Track(ref);
 	m.held = held;
 	m.released = MotionClock::now() + 1800ms;
 	m.sent = {};
+}
+
+void Settle(RE::TESObjectREFR* ref, const Transform& finalPose)
+{
+	if (auto it=moving.find(ref->GetFormID()); it!=moving.end()) {
+		auto& m=it->second;
+		if (m.held) return;
+		m.previous=m.target=finalPose;
+		m.received={};
+		m.sampled=MotionClock::now();
+		m.finalUntil=m.sampled+250ms;
+	}
+	ApplyTransform(ref,finalPose);
 }
 
 void ReceiveMotion(Net::Incoming&& msg)
@@ -77,7 +90,7 @@ void ReceiveMotion(Net::Incoming&& msg)
 			auto& m = Track(ref);
 			auto now = MotionClock::now();
 			if (m.owner == in.sender && seq <= m.seq) continue;
-			if (m.held || (m.expires > now && !BetaRules::Wins(priority,in.sender,m.priority,m.owner))) continue;
+			if (m.held || now<m.finalUntil || (m.expires > now && !BetaRules::Wins(priority,in.sender,m.priority,m.owner))) continue;
 			m.owner=in.sender;
 			m.priority=priority;
 			m.seq=seq;
@@ -110,16 +123,19 @@ void MotionTick()
 	const auto self=Net::Connection();
 	std::string packet=std::to_string(++motionSerial);
 	std::vector<Motion*> sent;
+	unsigned applied=0;
 	for (auto& [id,m]: moving) {
 		auto r=m.handle.get();
 		if (!r || r->IsDeleted() || r->IsDisabled() || !r->Is3DLoaded()) continue;
 		auto t=TransformOf(r.get());
 		const auto remote=m.owner && m.owner!=self && m.expires>now && !m.held;
 		if (remote) {
-			if (now-m.received < 220ms && now-m.sent >= 65ms && Eligible(r.get())) {
+			if (applied<6 && now-m.received < 220ms && now-m.sent >= 65ms && Eligible(r.get())) {
 				auto goal=m.target;
 				if (now-m.received < 90ms) goal.pos=t.pos+(goal.pos-t.pos)*0.65f;
 				ApplyTransform(r.get(),goal);
+				++applied;
+				if (now-m.received >= 90ms) m.received={};
 				m.sent=now;
 			}
 			m.previous=t;
@@ -148,7 +164,7 @@ void MotionTick()
 			key=k->ToString();
 		}
 		auto line=std::format("\n{}|{}|{}",priority,key,Format(t));
-		if (packet.size()+line.size()>4000) break;
+		if (packet.size()+line.size()>1400) break;
 		packet+=line;
 		m.previous=t;
 		m.sampled=now;

@@ -43,6 +43,15 @@
           }
         },
         {
+          "id": "bDialogue:Beta",
+          "text": "Share nearby subtitles",
+          "help": "Send NPC lines from the reference client. Followers see HUD notifications. Enable subtitles on the source.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
           "id": "bActorSource:Beta",
           "text": "NPC reference client",
           "help": "Enable on ONE trusted player only. Followers also need sActorSourceName in their INI. Does not change STR ownership.",

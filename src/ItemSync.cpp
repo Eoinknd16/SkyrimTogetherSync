@@ -306,7 +306,7 @@ namespace TS::ItemSync
 			const auto key = f.size() >= 2 ? FormKey::Parse(f[0], f[1]) : std::nullopt;
 			auto*      ref = key ? key->Resolve<RE::TESObjectREFR>() : nullptr;
 			if (ref && ref->Is3DLoaded()) {
-				ApplyTransform(ref, a_t);
+				Settle(ref, a_t);
 			} else {
 				std::scoped_lock lock(g_lock);
 				g_pendingMoves[a_refKey] = a_t;
@@ -330,7 +330,7 @@ namespace TS::ItemSync
 				}
 			}
 			if (auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(local)) {
-				ApplyTransform(ref, a_t);
+				Settle(ref, a_t);
 			}
 		}
 

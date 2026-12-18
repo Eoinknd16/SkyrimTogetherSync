@@ -1,4 +1,6 @@
 #include "Beta.h"
+#include "Notify.h"
+#include <RE/S/SubtitleManager.h>
 #include "BetaRules.h"
 #include "FormKey.h"
 #include "ItemSync.h"
@@ -24,6 +26,9 @@ namespace TS::Beta
 		};
 		std::map<RE::FormID, Watch> watch;
 		bool replaying{};
+		std::size_t cursor{};
+		Clock::time_point nextLine{};
+		std::set<std::string> captions;
 
 		std::string Key(RE::TESForm* form)
 		{
@@ -59,6 +64,39 @@ namespace TS::Beta
 			}
 		};
 
+		bool ValidLine(std::string_view line)
+		{
+			if (line.empty() || line.size() > 350) return false;
+			for (unsigned char c : line) if (c < 32 || c == '|' || c == '<' || c == '>' || c == '%') return false;
+			return true;
+		}
+
+		void ShareLines()
+		{
+			auto* mgr = RE::SubtitleManager::GetSingleton();
+			if (!mgr) return;
+			std::vector<std::pair<RE::ObjectRefHandle,std::string>> lines;
+			{
+				RE::BSSpinLockGuard guard(mgr->lock);
+				for (const auto& sub : mgr->subtitles) {
+					const auto* text = sub.subtitle.c_str();
+					if (text && ValidLine(text)) lines.emplace_back(sub.speaker, text);
+					if (lines.size() >= 8) break;
+				}
+			}
+			std::set<std::string> current;
+			for (auto& [handle, line] : lines) {
+				auto speaker = handle.get();
+				if (!Nearby(speaker.get(), 1800) || !speaker->As<RE::Actor>()) continue;
+				auto key = Key(speaker.get());
+				if (key.empty()) continue;
+				auto body = key + "|" + line;
+				if (current.insert(body).second && !captions.contains(body))
+					Net::Broadcast(channel, std::format("LINE|{}|{}", ++serial, body));
+			}
+			captions.swap(current);
+		}
+
 		void Receive(Net::Incoming&& msg)
 		{
 			if (!State::inGame || !msg.sender || msg.payload.size() > 1024) return;
@@ -80,8 +118,12 @@ namespace TS::Beta
 					replaying = false;
 					return;
 				}
-				if (f[0] != "NPC" || f.size() != 10 || cfg.actorSource || cfg.actorSourceName.empty() ||
-					m.senderName != cfg.actorSourceName) return;
+				if (cfg.actorSource || cfg.actorSourceName.empty() || m.senderName != cfg.actorSourceName) return;
+				if (f[0] == "LINE" && cfg.dialogue && f.size() == 5 && ref->As<RE::Actor>() && ValidLine(f[4])) {
+					Notify(std::format("{}: {}", FormName(ref), f[4]));
+					return;
+				}
+				if (f[0] != "NPC" || f.size() != 10) return;
 				auto* actor = ref->As<RE::Actor>();
 				if (!actor || actor->IsInKillMove() || actor->GetCurrentScene()) return;
 				auto seat = actor->GetOccupiedFurniture().get();
@@ -112,7 +154,7 @@ namespace TS::Beta
 			if (!player || !tes || !(cfg.actorSource || cfg.diagnostics || cfg.recovery)) return;
 			auto now = Clock::now();
 			std::set<RE::FormID> active;
-			int sent = 0;
+			std::vector<std::string> reports;
 			tes->ForEachReferenceInRange(player, 2000.f, [&](RE::TESObjectREFR* ref) {
 				const auto go = RE::BSContainer::ForEachResult::kContinue;
 				auto* actor = ref ? ref->As<RE::Actor>() : nullptr;
@@ -123,12 +165,11 @@ namespace TS::Beta
 				const bool combat = actor->IsInCombat();
 				auto seat = actor->GetOccupiedFurniture().get();
 				const auto pos = actor->GetPosition();
-				if (cfg.actorSource && sent < 5 && (seat || dead || combat)) {
+				if (cfg.actorSource && (seat || dead || combat)) {
 					auto furniture = seat ? Key(seat.get()) : "";
 					if (furniture.empty()) furniture = "-|0";
 					const auto kind = dead ? "D" : combat ? "C" : "S";
-					Net::Broadcast(channel, std::format("NPC|{}|{}|{}|{}|{:.1f}|{:.1f}|{:.1f}", ++serial, key, kind, furniture, pos.x, pos.y, pos.z));
-					++sent;
+					reports.push_back(std::format("{}|{}|{}|{:.1f}|{:.1f}|{:.1f}", key, kind, furniture, pos.x, pos.y, pos.z));
 				}
 				if (!combat || dead || seat || actor->IsChild() || actor->IsEssential() || actor->IsPlayerTeammate() ||
 					actor->IsBleedingOut() || actor->IsUnconscious() ||
@@ -151,6 +192,10 @@ namespace TS::Beta
 				}
 				return go;
 			});
+			for (std::size_t i = 0; i < 5 && i < reports.size(); ++i) {
+				cursor %= reports.size();
+				Net::Broadcast(channel, std::format("NPC|{}|{}", ++serial, reports[cursor++]));
+			}
 			std::erase_if(watch, [&](const auto& pair){ return !active.contains(pair.first); });
 		}
 	}
@@ -170,6 +215,8 @@ namespace TS::Beta
 		seen.clear();
 		corrected.clear();
 		watch.clear();
+		captions.clear();
+		cursor = 0;
 		nextHello = nextScan = {};
 		QuestSync::Reset();
 		ItemSync::ResetMotion();
@@ -193,6 +240,10 @@ namespace TS::Beta
 			nextHello = now + 90s;
 		}
 		QuestSync::Tick();
+		if (now >= nextLine && Settings::Get().actorSource && Settings::Get().dialogue) {
+			nextLine = now + 500ms;
+			ShareLines();
+		}
 		if (now >= nextScan) {
 			nextScan = now + 2s;
 			Scan();
