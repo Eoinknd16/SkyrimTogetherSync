@@ -21,6 +21,7 @@ namespace TS::Net
 	// True only while we're actually connected to a Skyrim Together server.
 	[[nodiscard]] bool IsConnected() noexcept;
 
+	STRPM::ConnectionID Connection();
 	void RegisterChannel(const char* a_channel, Handler a_handler);
 
 	// Called (off the game thread) when another player's character appears in our world.

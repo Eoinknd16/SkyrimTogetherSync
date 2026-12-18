@@ -1,4 +1,6 @@
 #include "ItemSync.h"
+#include "Beta.h"
+#include "BetaRules.h"
 
 #include "FormKey.h"
 #include "ItemCodec.h"
@@ -140,7 +142,7 @@ namespace TS::ItemSync
 			float v[6]{};
 			for (std::size_t i = 0; i < 6; ++i) {
 				const auto& f = a_fields[a_first + i];
-				if (std::from_chars(f.data(), f.data() + f.size(), v[i]).ec != std::errc{}) {
+				if (!BetaRules::Read(f, v[i]) || std::abs(v[i]) > (i < 3 ? 10000000.f : 100.f)) {
 					return std::nullopt;
 				}
 			}
@@ -150,7 +152,7 @@ namespace TS::ItemSync
 		std::optional<std::uint64_t> ParseID(std::string_view a_text)
 		{
 			std::uint64_t id{};
-			if (std::from_chars(a_text.data(), a_text.data() + a_text.size(), id).ec != std::errc{} || id == 0) {
+			if (!BetaRules::Read(a_text, id) || id == 0) {
 				return std::nullopt;
 			}
 			return id;
@@ -208,6 +210,8 @@ namespace TS::ItemSync
 		}
 
 		// ---- applying remote changes (game thread) ----
+
+		#include "Motion.inl"
 
 		bool SpawnCopy(std::uint64_t a_id, const std::vector<std::string_view>& a_f)
 		{
@@ -302,7 +306,7 @@ namespace TS::ItemSync
 			const auto key = f.size() >= 2 ? FormKey::Parse(f[0], f[1]) : std::nullopt;
 			auto*      ref = key ? key->Resolve<RE::TESObjectREFR>() : nullptr;
 			if (ref && ref->Is3DLoaded()) {
-				ApplyTransform(ref, a_t);
+				Settle(ref, a_t);
 			} else {
 				std::scoped_lock lock(g_lock);
 				g_pendingMoves[a_refKey] = a_t;
@@ -326,14 +330,14 @@ namespace TS::ItemSync
 				}
 			}
 			if (auto* ref = RE::TESForm::LookupByID<RE::TESObjectREFR>(local)) {
-				ApplyTransform(ref, a_t);
+				Settle(ref, a_t);
 			}
 		}
 
 		void OnMessage(Net::Incoming&& a_in)
 		{
-			SKSE::GetTaskInterface()->AddTask([in = std::move(a_in)]() {
-				if (!State::inGame || !Settings::Get().syncItems) {
+			SKSE::GetTaskInterface()->AddTask([in = std::move(a_in), generation = Beta::epoch.load()]() {
+				if (!State::inGame || generation != Beta::epoch || !Net::IsConnected() || !Settings::Get().syncItems) {
 					return;
 				}
 				const std::string_view payload = in.payload;
@@ -436,10 +440,12 @@ namespace TS::ItemSync
 
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESGrabReleaseEvent* a_event, RE::BSTEventSource<RE::TESGrabReleaseEvent>*) override
 			{
-				if (!a_event || a_event->grabbed || !a_event->ref || !State::inGame || !Settings::Get().syncMovedObjects) {
+				if (!a_event || !a_event->ref || !State::inGame || !Settings::Get().syncMovedObjects) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				auto* ref = a_event->ref.get();
+				GrabMotion(ref, a_event->grabbed);
+				if (a_event->grabbed) return RE::BSEventNotifyControl::kContinue;
 				Settling s;
 				s.ref = ref->CreateRefHandle();
 				s.since = std::chrono::steady_clock::now();
@@ -544,10 +550,18 @@ namespace TS::ItemSync
 				s.ref = a_handle;
 				s.id = id;
 				s.isDrop = true;
+				std::string earlyPlace;
+				if (EnabledMotion() && Net::IsConnected()) {
+					earlyPlace = PlaceOf(ref.get());
+					if (!earlyPlace.empty() && Net::Broadcast(kChannel, std::format("DROP|{}|{}|{}|{}|{}", id, itemKey, std::max(1,a_count), earlyPlace, Format(TransformOf(ref.get()))))) {
+						s.isDrop = false;
+						GrabMotion(ref.get(), false);
+					}
+				}
 				s.since = std::chrono::steady_clock::now();
 				s.lastPos = ref->GetPosition();
 				std::scoped_lock lock(g_lock);
-				g_items[id] = SharedItem{ ref->GetFormID(), true, std::move(itemKey), std::max(1, a_count), {} };
+				g_items[id] = SharedItem{ ref->GetFormID(), true, std::move(itemKey), std::max(1, a_count), earlyPlace };
 				g_byRef[ref->GetFormID()] = id;
 				g_settling.push_back(std::move(s));
 			}
@@ -634,7 +648,7 @@ namespace TS::ItemSync
 					return RE::BSContainer::ForEachResult::kContinue;
 				}
 				auto* base = a_ref->GetBaseObject();
-				if (!base || !base->IsInventoryObject()) {
+				if (!base || !IsMovableObject(a_ref)) {
 					return RE::BSContainer::ForEachResult::kContinue;
 				}
 				const auto id = a_ref->GetFormID();
@@ -722,8 +736,11 @@ namespace TS::ItemSync
 		}
 	}
 
+	void ResetMotion() { moving.clear(); motionPlace.clear(); nextDiscovery = {}; }
+
 	void Install()
 	{
+		Net::RegisterChannel(motionChannel, ReceiveMotion);
 		Net::RegisterChannel(kChannel, &OnMessage);
 		auto* holder = RE::ScriptEventSourceHolder::GetSingleton();
 		holder->AddEventSink<RE::TESContainerChangedEvent>(EventSink::Get());
@@ -743,6 +760,7 @@ namespace TS::ItemSync
 
 	void Tick()
 	{
+		MotionTick();
 		if (!State::inGame || !Settings::Get().syncItems) {
 			return;
 		}

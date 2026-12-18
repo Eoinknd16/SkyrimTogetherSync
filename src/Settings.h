@@ -7,6 +7,21 @@ namespace TS
 
 	struct Settings
 	{
+		bool liveMotion{ true };
+		bool dialogue{ false };
+		bool diagnostics{ true };
+		bool actorSource{ false };
+		bool seats{ false };
+		bool corpses{ false };
+		bool recovery{ false };
+		bool destruction{ false };
+		bool interactions{ false };
+		bool objectives{ false };
+		bool nativeFirst{ true };
+		std::unordered_set<std::string> questAllowlist;
+		std::unordered_set<std::string> recoveryRefs;
+		std::unordered_set<std::string> activators, breakables;
+		std::string actorSourceName;
 		// [General]
 		bool syncQuests{ true };
 		bool syncQuestStarts{ true };

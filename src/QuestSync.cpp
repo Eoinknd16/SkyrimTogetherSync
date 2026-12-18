@@ -1,4 +1,7 @@
 #include "QuestSync.h"
+#include <RE/B/BGSBaseAlias.h>
+#include "Beta.h"
+#include "BetaRules.h"
 
 #include "FormKey.h"
 #include "Net.h"
@@ -36,6 +39,42 @@ namespace TS::QuestSync
 			return g_appliedStarts.erase(a_quest) > 0;
 		}
 
+		bool Listed(const RE::TESQuest* q)
+		{
+			auto key = FormKey::From(q);
+			const auto& list = Settings::Get().questAllowlist;
+			const auto* edid = q->GetFormEditorID();
+			return (key && list.contains(Lower(key->ToString()))) || (edid && list.contains(Lower(edid)));
+		}
+
+		bool Busy(RE::TESQuest* q)
+		{
+			if (q->IsStarting() || q->IsStopping()) return true;
+			for (auto* scene : q->scenes) if (scene && scene->isPlaying) return true;
+			return false;
+		}
+
+		bool Visited(RE::TESQuest* q, std::uint16_t stage)
+		{
+			// Same AE IsStageDone entry used by STR 1.8.4 TESQuest.cpp.
+			// The field named executedStages is NOT a list of visited stages.
+			if (stage && q->GetCurrentStageID() == stage) return true;
+			using Fn = bool (*)(RE::TESQuest*, std::uint16_t);
+			static REL::Relocation<Fn> done{ REL::ID(25011) };
+			return done(q, stage);
+		}
+
+		using Clock = std::chrono::steady_clock;
+		struct Deferred {
+			RE::FormID quest;
+			std::uint16_t stage;
+			Clock::time_point expires;
+			std::uint32_t instance;
+		};
+		std::vector<Deferred> waiting;
+		Clock::time_point nextPoll{}, nextReport{}, lastSnapshot{};
+		bool retrySnapshot{};
+
 		bool IsShareable(const RE::TESQuest* a_quest)
 		{
 			if (!a_quest) {
@@ -44,7 +83,14 @@ namespace TS::QuestSync
 			using Type = RE::QUEST_DATA::Type;
 			const auto type = a_quest->GetType();
 			// Type "None" covers hidden system, dialogue and radiant controller quests.
-			if (type == Type::kNone) {
+			if (Settings::Get().nativeFirst && !Listed(a_quest)) {
+				auto k = FormKey::From(a_quest);
+				if (!k) return false;
+				const auto file = Lower(k->file);
+				if (file == "skyrim.esm" || file == "update.esm" || file == "dawnguard.esm" ||
+					file == "hearthfires.esm" || file == "dragonborn.esm") return false;
+			}
+			if (type == Type::kNone && !Listed(a_quest)) {
 				return false;
 			}
 			if (type == Type::kMiscellaneous && !Settings::Get().includeMiscQuests) {
@@ -69,24 +115,28 @@ namespace TS::QuestSync
 				return false;
 			}
 			const auto current = a_quest->GetCurrentStageID();
-			if (a_stage == current) {
+			if (Visited(a_quest, a_stage)) {
 				return false;
 			}
-			if (a_stage < current && !Settings::Get().allowLowerStages) {
+			if (a_stage < current && !Listed(a_quest) && !Settings::Get().allowLowerStages) {
 				return false;
 			}
 
+			if (Busy(a_quest)) return false;
 			if (!a_quest->IsEnabled()) {
+				if (!Settings::Get().syncQuestStarts || a_quest->eventID != RE::QuestEvent::kNone) return false;
 				{
 					std::scoped_lock lock(g_echoLock);
 					g_appliedStarts.insert(a_quest->GetFormID());
 				}
 				if (!a_quest->Start()) {
-					// Story-manager quests refuse Start(); SetStage below may still start them.
+					// Wait for an eligible local start.
 					ConsumeStartEcho(a_quest->GetFormID());
+					return false;
 				}
 			}
 
+			if (Busy(a_quest) || Visited(a_quest, a_stage)) return false;
 			{
 				std::scoped_lock lock(g_echoLock);
 				g_appliedStages.insert({ a_quest->GetFormID(), a_stage });
@@ -100,6 +150,13 @@ namespace TS::QuestSync
 			return true;
 		}
 
+		void Queue(RE::TESQuest* q, std::uint16_t stage)
+		{
+			if (q->IsCompleted() || Visited(q, stage) || waiting.size() >= 256) return;
+			for (const auto& d : waiting) if (d.quest == q->GetFormID() && d.stage == stage) return;
+			waiting.push_back({ q->GetFormID(), stage, Clock::now()+60s, q->IsEnabled() ? static_cast<std::uint32_t>(q->currentInstanceID) : 0u });
+		}
+
 		void HandleStage(const std::vector<std::string_view>& a_fields, const std::string& a_sender)
 		{
 			if (!Settings::Get().syncQuests || a_fields.size() < 4) {
@@ -107,7 +164,7 @@ namespace TS::QuestSync
 			}
 			const auto key = FormKey::Parse(a_fields[1], a_fields[2]);
 			std::uint16_t stage{};
-			if (!key || std::from_chars(a_fields[3].data(), a_fields[3].data() + a_fields[3].size(), stage).ec != std::errc{}) {
+			if (!key || !BetaRules::Read(a_fields[3], stage)) {
 				return;
 			}
 			auto* quest = key->Resolve<RE::TESQuest>();
@@ -118,9 +175,7 @@ namespace TS::QuestSync
 			if (!IsShareable(quest)) {
 				return;
 			}
-			if (ApplyStage(quest, stage)) {
-				Notify(std::format("{} progressed: {}", DisplayName(a_sender), FormName(quest)));
-			}
+			Queue(quest, stage);
 		}
 
 		void HandleStart(const std::vector<std::string_view>& a_fields, const std::string& a_sender)
@@ -130,7 +185,7 @@ namespace TS::QuestSync
 			}
 			const auto key = FormKey::Parse(a_fields[1], a_fields[2]);
 			auto*      quest = key ? key->Resolve<RE::TESQuest>() : nullptr;
-			if (!quest || !IsShareable(quest) || quest->IsEnabled() || quest->IsCompleted()) {
+			if (!quest || !IsShareable(quest) || quest->IsEnabled() || quest->IsCompleted() || Busy(quest) || quest->eventID != RE::QuestEvent::kNone) {
 				return;
 			}
 			{
@@ -146,10 +201,10 @@ namespace TS::QuestSync
 
 		void HandleSnapshot(std::string_view a_payload, const std::string& a_sender)
 		{
-			if (!Settings::Get().syncQuests) {
+			if (!Settings::Get().syncQuests || !Settings::Get().catchUpOnJoin) {
 				return;
 			}
-			std::size_t applied = 0;
+			std::size_t before = waiting.size();
 			std::size_t start = a_payload.find('\n');
 			while (start != std::string_view::npos) {
 				const auto end = a_payload.find('\n', start + 1);
@@ -162,25 +217,92 @@ namespace TS::QuestSync
 				}
 				const auto    key = FormKey::Parse(fields[0], fields[1]);
 				std::uint16_t stage{};
-				if (!key || std::from_chars(fields[2].data(), fields[2].data() + fields[2].size(), stage).ec != std::errc{}) {
+				if (!key || !BetaRules::Read(fields[2], stage)) {
 					continue;
 				}
 				auto* quest = key->Resolve<RE::TESQuest>();
-				// Catch-up only ever moves quests forward, regardless of bAllowLowerStages.
-				if (quest && IsShareable(quest) && stage > quest->GetCurrentStageID() && ApplyStage(quest, stage)) {
-					++applied;
+				// Only explicitly listed quests can catch up out of order.
+				if (quest && IsShareable(quest) && !Visited(quest,stage)) {
+					// Legacy snapshots only describe one stage. Require an explicit
+					// opt-in before jumping an unstarted quest to its latest stage.
+					if (Listed(quest) || (quest->IsEnabled() && quest->GetCurrentStageID() > 0 && stage > quest->GetCurrentStageID()))
+						Queue(quest,stage);
 				}
 			}
-			if (applied > 0) {
-				Notify(std::format("Caught up on {} quest(s) from {}", applied, DisplayName(a_sender)));
+			if (waiting.size() > before) {
+				SKSE::log::info("Queued {} quest updates from {}",waiting.size()-before,DisplayName(a_sender));
+			}
+		}
+
+		template<class... Args>
+		void ObjectiveCall(RE::TESQuest* q, const char* method, Args... args)
+		{
+			auto* vm = RE::BSScript::Internal::VirtualMachine::GetSingleton();
+			auto* policy = vm ? vm->GetObjectHandlePolicy1() : nullptr;
+			if (!policy) return;
+			auto h = policy->GetHandleForObject(RE::TESQuest::FORMTYPE, q);
+			if (h == policy->EmptyHandle()) return;
+			RE::BSTSmartPointer<RE::BSScript::IStackCallbackFunctor> cb;
+			vm->DispatchMethodCall(h, RE::BSFixedString("Quest"), RE::BSFixedString(method), RE::MakeFunctionArguments(std::move(args)...), cb);
+		}
+
+		void Objective(const std::vector<std::string_view>& f)
+		{
+			if (f.size()!=7 || !Settings::Get().syncQuests || !Settings::Get().objectives) return;
+			auto k = FormKey::Parse(f[1],f[2]);
+			auto* q = k ? k->Resolve<RE::TESQuest>() : nullptr;
+			std::uint32_t instance{}, stage{}, index{}, value{};
+			if (!q || !IsShareable(q) || !Listed(q) || !q->IsEnabled() || q->IsCompleted() || Busy(q) ||
+				!BetaRules::Read(f[3],instance) || instance != q->currentInstanceID ||
+				!BetaRules::Read(f[4],stage) || stage != q->GetCurrentStageID() ||
+				!BetaRules::Read(f[5],index) || !BetaRules::Read(f[6],value)) return;
+			for (auto* o : q->objectives) {
+				if (!o || o->index != index || !BetaRules::AdvanceObjective(static_cast<unsigned>(o->state.get()),value)) continue;
+				if (value==1) ObjectiveCall(q,"SetObjectiveDisplayed",static_cast<int>(index),true,false);
+				else ObjectiveCall(q,value==3?"SetObjectiveCompleted":"SetObjectiveFailed",static_cast<int>(index),true);
+				break;
+			}
+		}
+
+		// Compare static reference aliases only. Dynamic IDs and player aliases
+		// cannot identify a common target on two separate saves.
+		std::string AliasKey(RE::TESQuest* q, std::uint32_t slot)
+		{
+			auto ref=q->GetAliasedRef(slot).get();
+			if (!ref || ref.get()==RE::PlayerCharacter::GetSingleton()) return {};
+			auto key=FormKey::From(ref.get());
+			return key ? key->ToString() : "";
+		}
+
+		void CompareAliases(const std::vector<std::string_view>& fields, const std::string& peer)
+		{
+			if (!Settings::Get().diagnostics || !Settings::Get().syncQuests || fields.size()<5 ||
+				fields.size()>41 || (fields.size()-5)%3!=0) return;
+			auto key=FormKey::Parse(fields[1],fields[2]);
+			auto* q=key ? key->Resolve<RE::TESQuest>() : nullptr;
+			if (!q || !Listed(q) || !IsShareable(q)) return;
+			unsigned stage{},instance{};
+			if (!BetaRules::Read(fields[3],stage) || !BetaRules::Read(fields[4],instance)) return;
+			if (!q->IsEnabled() || stage!=q->GetCurrentStageID() || instance!=q->currentInstanceID || Busy(q)) {
+				SKSE::log::info("Quest {} peer {} stage {} instance {} local stage {} instance {} active {} busy {}",
+					key->ToString(),peer,stage,instance,q->GetCurrentStageID(),q->currentInstanceID,q->IsEnabled(),Busy(q));
+				return;
+			}
+			for (std::size_t i=5; i<fields.size(); i+=3) {
+				unsigned slot{};
+				if (!BetaRules::Read(fields[i],slot)) continue;
+				auto here=AliasKey(q,slot);
+				auto there=std::format("{}|{}",fields[i+1],fields[i+2]);
+				if (here!=there) SKSE::log::info("Quest {} alias {} mismatch with {}: {} vs {}",
+					key->ToString(),slot,peer,here.empty()?"unresolved or local":here,there);
 			}
 		}
 
 		void OnMessage(Net::Incoming&& a_in)
 		{
 			// Runs on the STRPM thread: hop to the game thread before touching forms.
-			SKSE::GetTaskInterface()->AddTask([in = std::move(a_in)]() {
-				if (!State::inGame) {
+			SKSE::GetTaskInterface()->AddTask([in = std::move(a_in), generation = Beta::epoch.load()]() {
+				if (!State::inGame || generation != Beta::epoch || !Net::IsConnected()) {
 					return;
 				}
 				const std::string_view payload = in.payload;
@@ -197,7 +319,8 @@ namespace TS::QuestSync
 				if (fields.empty()) {
 					return;
 				}
-				if (fields[0] == "STAGE") {
+				if (fields[0] == "CHECK") { CompareAliases(fields,in.senderName); return; }
+				if (fields[0] == "OBJ") { Objective(fields); } else if (fields[0] == "STAGE") {
 					HandleStage(fields, in.senderName);
 				} else if (fields[0] == "START") {
 					HandleStart(fields, in.senderName);
@@ -218,7 +341,7 @@ namespace TS::QuestSync
 
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESQuestStageEvent* a_event, RE::BSTEventSource<RE::TESQuestStageEvent>*) override
 			{
-				if (!a_event || !Settings::Get().syncQuests) {
+				if (!State::inGame || !a_event || !Settings::Get().syncQuests) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				if (ConsumeEcho(a_event->formID, a_event->stage)) {
@@ -239,7 +362,7 @@ namespace TS::QuestSync
 
 			RE::BSEventNotifyControl ProcessEvent(const RE::TESQuestStartStopEvent* a_event, RE::BSTEventSource<RE::TESQuestStartStopEvent>*) override
 			{
-				if (!a_event || !a_event->started || !Settings::Get().syncQuests || !Settings::Get().syncQuestStarts) {
+				if (!State::inGame || !a_event || !a_event->started || !Settings::Get().syncQuests || !Settings::Get().syncQuestStarts) {
 					return RE::BSEventNotifyControl::kContinue;
 				}
 				if (ConsumeStartEcho(a_event->formID)) {
@@ -258,6 +381,67 @@ namespace TS::QuestSync
 		private:
 			EventSink() = default;
 		};
+	}
+
+	void Reset()
+	{
+		std::scoped_lock lock(g_echoLock);
+		g_appliedStages.clear();
+		g_appliedStarts.clear();
+		waiting.clear();
+		lastSnapshot = nextPoll = nextReport = {};
+		retrySnapshot = false;
+	}
+
+	void Tick()
+	{
+		auto now = Clock::now();
+		if (now < nextPoll) return;
+		nextPoll=now+750ms;
+		if (!Settings::Get().syncQuests) { waiting.clear(); return; }
+		if (retrySnapshot && now-lastSnapshot>10s) BroadcastSnapshot();
+		std::set<RE::FormID> processed;
+		std::erase_if(waiting,[&](const Deferred& d) {
+			auto* q = RE::TESForm::LookupByID<RE::TESQuest>(d.quest);
+			if (!q || !IsShareable(q) || q->IsCompleted() || Visited(q,d.stage)) return true;
+			if (now >= d.expires || (d.instance && d.instance != q->currentInstanceID)) {
+				SKSE::log::warn("Expired or changed quest instance {:08X} stage {}",d.quest,d.stage);
+				return true;
+			}
+			if (!processed.insert(d.quest).second || Busy(q)) return false;
+			if (d.stage < q->GetCurrentStageID() && !Listed(q) && !Settings::Get().allowLowerStages) return true;
+			if (!ApplyStage(q,d.stage)) return false;
+			Notify(std::format("Quest progressed: {}",FormName(q)));
+			return true;
+		});
+		if (now < nextReport || (!Settings::Get().objectives && !Settings::Get().diagnostics) || Settings::Get().questAllowlist.empty()) return;
+		nextReport=now+12s;
+		auto* data=RE::TESDataHandler::GetSingleton();
+		if (!data) return;
+		for (auto* q : data->GetFormArray<RE::TESQuest>()) {
+			if (!q || !q->IsEnabled() || !Listed(q) || !IsShareable(q) || Busy(q) || q->IsCompleted()) continue;
+			auto key=FormKey::From(q);
+			if (!key) continue;
+			if (Settings::Get().diagnostics) {
+				auto report=std::format("CHECK|{}|{}|{}",key->ToString(),q->GetCurrentStageID(),q->currentInstanceID);
+				unsigned count=0;
+				for (auto* alias : q->aliases) {
+					if (!alias) continue;
+					auto target=AliasKey(q,alias->aliasID);
+					if (target.empty()) continue;
+					report+=std::format("|{}|{}",alias->aliasID,target);
+					if (++count>=12) break;
+				}
+				Net::Broadcast(kChannel,report);
+			}
+			if (!Settings::Get().objectives) continue;
+			for (auto* o : q->objectives) {
+				if (!o) continue;
+				auto value=static_cast<unsigned>(o->state.get());
+				if (value==1 || value==3 || value==5)
+					Net::Broadcast(kChannel,std::format("OBJ|{}|{}|{}|{}|{}",key->ToString(),q->currentInstanceID,q->GetCurrentStageID(),o->index,value));
+			}
+		}
 	}
 
 	void Install()
@@ -283,12 +467,14 @@ namespace TS::QuestSync
 			return;
 		}
 		// Join events and HELLOs can arrive in bursts; one snapshot every few seconds is plenty.
-		static std::chrono::steady_clock::time_point last{};
+		auto& last = lastSnapshot;
 		const auto                                   now = std::chrono::steady_clock::now();
 		if (last != std::chrono::steady_clock::time_point{} && now - last < std::chrono::seconds(5)) {
 			return;
 		}
+		if (!Net::IsConnected()) return;
 		last = now;
+		retrySnapshot = false;
 		auto* handler = RE::TESDataHandler::GetSingleton();
 		if (!handler) {
 			return;
@@ -298,7 +484,7 @@ namespace TS::QuestSync
 		std::size_t count = 0;
 		const auto  flush = [&]() {
             if (count > 0) {
-                Net::Broadcast(kChannel, message);
+                if (!Net::Broadcast(kChannel, message)) retrySnapshot = true;
             }
             message = "SNAP";
             count = 0;
@@ -310,6 +496,8 @@ namespace TS::QuestSync
 			}
 			const auto stage = quest->GetCurrentStageID();
 			const auto key = FormKey::From(quest);
+			if (stage == 0 && key && quest->IsEnabled() && Settings::Get().syncQuestStarts && Listed(quest))
+				Net::Broadcast(kChannel, std::format("START|{}",key->ToString()));
 			if (stage == 0 || !key) {
 				continue;
 			}

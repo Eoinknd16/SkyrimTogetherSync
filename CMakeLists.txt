@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 
 project(
 	TogetherSync
-	VERSION 0.12.0
+	VERSION 0.13.0
 	LANGUAGES CXX
 )
 
@@ -27,6 +27,7 @@ include("${COMMONLIB_SRC_DIR}/cmake/CommonLibSSE.cmake")
 
 set(SOURCES
 	src/main.cpp
+	src/Beta.cpp
 	src/Net.cpp
 	src/QuestSync.cpp
 	src/KeySync.cpp
@@ -69,5 +70,6 @@ add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
 	COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${PROJECT_NAME}>" "${DIST_DATA}/SKSE/Plugins"
 	COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_PDB_FILE:${PROJECT_NAME}>" "${DIST_DATA}/SKSE/Plugins"
 	COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/package/MCM" "${DIST_DATA}/MCM"
+	COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/server" "${CMAKE_CURRENT_SOURCE_DIR}/dist/OptionalServer"
 	VERBATIM
 )

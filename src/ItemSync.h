@@ -1,7 +1,6 @@
 #pragma once
 
-// Shared world items. Not live physics: each game simulates its own physics, so
-// instead everyone agrees on where things end up.
+// Shared world items. Optional live motion samples supplement settled transforms.
 //   - Picking up an item lying in the world removes it for everyone.
 //   - Dropping an item gives everyone a copy where it lands; whoever picks it up
 //     first gets it, and it disappears for the rest.
@@ -15,6 +14,7 @@ namespace TS::ItemSync
 
 	// Game thread only.
 	void OnGameReady();
+	void ResetMotion();
 	void Tick();
 	void BroadcastSnapshot();
 	void SendHello();

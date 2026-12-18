@@ -1,3 +1,4 @@
+#include "Beta.h"
 #include "HouseSync.h"
 #include "ItemSync.h"
 #include "KeySync.h"
@@ -35,6 +36,7 @@ namespace TS
 			lastWhoAmI = now;
 			Net::DiscoverOwnName();
 		}
+		Beta::Tick();
 		WordSync::Tick();
 		HouseSync::Tick();
 		ItemSync::Tick();
@@ -60,6 +62,7 @@ namespace
 
 	void OnGameReady()
 	{
+		TS::Beta::Reset();
 		TS::State::inGame = true;
 		TS::WorldSync::OnGameReady();
 		TS::NewsFeed::OnGameReady();
@@ -92,6 +95,7 @@ namespace
 			TS::Settings::Get().Load();
 			TS::Net::RegisterChannel("togethersync.me.v1", [](TS::Net::Incoming&&) {});  // see Net::DiscoverOwnName
 			TS::QuestSync::Install();
+			TS::Beta::Install();
 			TS::KeySync::Install();
 			TS::WorldSync::Install();
 			TS::NewsFeed::Install();
@@ -115,6 +119,7 @@ namespace
 			break;
 		case SKSE::MessagingInterface::kPreLoadGame:
 			TS::State::inGame = false;
+			TS::Beta::Reset();
 			break;
 		case SKSE::MessagingInterface::kPostLoadGame:
 		case SKSE::MessagingInterface::kNewGame:

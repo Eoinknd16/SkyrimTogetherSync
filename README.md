@@ -1,8 +1,28 @@
-# TogetherSync
+# TogetherSync 0.13 beta
+
+Use matching builds on a private, trusted server. The relay broadcasts across the server, including other parties. Back up your .ess and .skse files together, use disposable saves, and keep the previous mod and configuration for rollback. To roll back, restore those saves and files together. Do not mix builds.
+
+## Two-player beta test
+
+Install the inner TogetherSync.zip from the beta Actions artifact on both PCs. Keep the existing STRPM relay for the first test. Check TogetherSync.log on both clients for “TogetherSync 0.13 beta enabled” and a connection ID after joining. After six seconds, look for “TogetherSync peer” with build 0.13-beta.1 on each client. Missing reports can indicate mismatched builds or a broken relay.
+
+1. With default settings, hold E to lift a bowl, carry it, drop it, then knock it away. Swap roles, try simultaneous grabs, reconnect and check for duplicate items. Live motion needs both World Items and moved-object sync. Disable Live Motion if objects jitter or messages lag.
+2. In the Beta MCM page enable NPC reference client on **one** player. On the other PC put the source's exact STR username in Data/MCM/Settings/TogetherSync.ini under [Beta] as sActorSourceName=Eoin (replace Eoin). Names are a selection aid, not authentication. Test the same seated actor and a corpse together. Enable seats and corpses on the receiving PC. Corrections move only the root, by at most 60 units for a matching occupied seat or 160 for an already dead actor. STR and Havok can override these. Furniture matching covers seated, sleeping and standing users of the same reference. There is no bone or animation replication.
+3. Enable Share nearby subtitles on both PCs, subtitles on the source and notifications on the follower. Test a nearby placed NPC. This copies short lines to the HUD without audio, choices or scene control.
+4. Try an ordinary mod quest. Compare journals before and after a scene and reconnect. Busy quest stages wait up to 60 seconds. Catch-up normally requires a running quest with progress. Native First leaves official quests to STR even when STR skips a quest. For exceptions, set sQuestAllowlist under [Beta] on both PCs. Use comma-separated quest editor IDs or plugin keys like My Quest.esp|1A2. This enables non-linear stages and catch-up on unstarted quests, which can run scripts and skip prerequisites. The blocklist and Misc switch still apply. Enable Objectives on both PCs for listed quests with matching stage and instance. Diagnostics compare up to 12 placed reference aliases and log differing quest stages, instances or targets. Story Manager starts, aliases, choices and script variables remain local.
+5. Check the log for possible idle combat after 15 seconds close to a target. Recovery is optional and requires sRecoveryRefs under [Beta]. Enable it only on a single test client. It asks eligible hostile NPCs to reevaluate AI packages. STR ownership is unknown. This cannot guarantee attacks resume.
+6. For a tested lever or puzzle switch, set sActivators and enable Interactions on both clients. Both lists in steps 5 and 6 take comma-separated **placed reference** keys (Plugin.esp|ABC, local hex without leading zeros). Never add quest triggers or switches STR already handles. A repeated activation can toggle the switch back or run scripts twice. This does not reproduce general trap damage.
+7. For final destruction only, enable Selected breakable objects and list up to 32 references in sBreakables on both PCs. Use the same source setup as step 2. Only test disposable, non-explosive activators or movable statics with destruction data. The source must still see the destroyed reference loaded and enabled. A follower can issue one local damage request per reference per connection. It may fire scripts, permanently change the save, or fail on capped damage stages. No repair, partial damage, debris or physics guarantees.
+
+## Optional server motion filter
+
+After testing the stock relay, stop the server and back up STRPM v4's main.lua. With Python 3 in OptionalServer run `python prepare_relay.py "path/to/main.lua" "main.beta.lua"`. Review that new file and replace the active main.lua with its contents. Run only one relay. Look for “Motion leases active” at startup. Restore the original to remove the filter. It arbitrates live object samples for 450 server ticks, prioritizing held objects. It does not own NPCs, persist the world or mediate item pickups.
+
+## Overview
 
 An SKSE plugin for **Skyrim Together Reborn** that lets the whole party share progress, not just the party leader.
 
-- **Shared quests.** When anyone picks up a quest, advances it or completes it, everyone else's journal does the same.
+- **Shared quests.** Eligible mod quests send starts and stages to connected clients.
 - **Shared keys.** When anyone picks up a key, everyone gets a copy, so any locked door one of you can open, all of you can.
 - **Shared map discoveries.** When anyone discovers a location, it's added to everyone's map with fast travel.
 - **Shared lockpicking.** When anyone picks or unlocks a door or chest, it unlocks for everyone.
@@ -11,11 +31,11 @@ An SKSE plugin for **Skyrim Together Reborn** that lets the whole party share pr
 - **Shared alchemy knowledge.** When anyone learns an ingredient effect (eating or brewing), everyone learns it.
 - **Party news feed.** Top-left messages like "Eoin learned Fireball", "Eoin entered Bleak Falls Barrow" or "Eoin cleared Bleak Falls Barrow". (Level-ups are off by default because Skyrim Together already announces them.)
 - **Name tags.** Party members' names float above their heads, with distance, at any range: through walls and beyond the loaded area, whenever you're in the same worldspace or interior.
-- **Shared world items.** Picking up an item lying in the world removes it for everyone. Dropped items appear for everyone where they land, and whoever grabs one first gets it. Objects you grab and let go of, or that get knocked over in fights or blasted by spells and shouts, come to rest in the same place for everyone. This isn't live physics: each game simulates motion on its own, and TogetherSync syncs where things end up.
+- **Shared world items.** Picking up an item lying in the world removes it for everyone. Dropped items appear for everyone where they land, and whoever grabs one first gets it. Objects you grab and let go of, or that get knocked over in fights or blasted by spells and shouts, come to rest in the same place for everyone. The beta adds sampled positions and angles during motion. Each game still computes collisions independently.
 - **Every item is shareable.** Improved items keep their improvement, renamed items their name, poisoned weapons their poison, and items you enchanted or potions you brewed are rebuilt with the same effects in everyone else's game.
 - **Party HUD.** Everyone's health, magicka and stamina, and where they are, in the corner of your screen.
 - **Pings.** Press F8 to mark what you're looking at (or your own spot) for the whole party for 15 seconds.
-- **Settings menu.** Everything can be changed in-game under Esc > Mod Configuration > TogetherSync.
+- **Settings menu.** Most switches are under Esc > Mod Configuration > TogetherSync.
 - **Personal chest.** Press F7 anywhere to open your own chest: a real chest added by TogetherSync.esp, kept in a room nobody can reach. It's personal; nothing in it is shared. To give items to other players, use the separate **TogetherTrade** mod. Anything left in the old shared party chest (TogetherSync 0.11 and earlier) is moved into it the first time you open it.
 - **Catch-up.** When someone loads in or turns up in your world, they receive everyone's quest progress, keys, map discoveries and ingredient knowledge.
 
@@ -39,14 +59,14 @@ Whoever hosts the Skyrim Together **server** must also install STRPM's server re
 1. Download `TogetherSync.zip` from the [Releases](../../releases) page (or the latest build artifact under Actions).
 2. Install it with your mod manager (MO2 / Vortex) like any other mod, or copy its `Data` folder into your Skyrim folder.
 3. Enable `TogetherSync.esp` (it's ESL-flagged, so it doesn't use a load-order slot).
-4. Everyone should use the same settings (Esc > Mod Configuration > TogetherSync). The house owner choice syncs by itself. If you used 0.9 or earlier, you can delete the old `Data/SKSE/Plugins/TogetherSync.ini`.
+4. Except for source and follower settings, everyone should use the same settings (Esc > Mod Configuration > TogetherSync). The house owner choice syncs by itself. If you used 0.9 or earlier, you can delete the old `Data/SKSE/Plugins/TogetherSync.ini`.
 
 ## How it works
 
 TogetherSync listens for the game's own quest-stage, quest-start and item-pickup events. When something happens on your machine, it sends a small message to the other players through STR Plugin Messaging API, which rides on the existing Skyrim Together connection. The other players' games then set the same quest stage, or add the same key, locally.
 
-- Only journal quests are shared (Main, guilds, Daedric, side quests, Misc). Hidden system and radiant controller quests are never touched.
-- Quests only move **forward**. A stage lower than the one you're already on is ignored, and completed quests are left alone.
+- By default STR handles Skyrim and official DLC quests. TogetherSync shares eligible journal quests added by other plugins. Hidden quests require explicit opt-in.
+- Completed quests are left alone. Lower stages require explicit listing or the lower-stage option during live play.
 - A change applied from someone else is never re-sent, so messages can't bounce around in a loop.
 - Forms are identified by plugin name + local FormID, so everyone needs the same mods (which Skyrim Together requires anyway).
 
