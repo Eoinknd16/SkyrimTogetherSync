@@ -150,8 +150,8 @@ void MotionTick()
 		if (now-m.sent<std::chrono::milliseconds(BetaRules::Interval(m.held,speed))) continue;
 		const unsigned priority=m.held?3u:m.released>now?2u:1u;
 		if (priority==1) {
-			auto near=NameTags::NearestPeerDistance(place,t.pos);
-			if (near && *near<player->GetPosition().GetDistance(t.pos)) { m.previous=t; m.sampled=now; continue; }
+			auto peerDistance=NameTags::NearestPeerDistance(place,t.pos);
+			if (peerDistance && *peerDistance<player->GetPosition().GetDistance(t.pos)) { m.previous=t; m.sampled=now; continue; }
 		}
 		std::string key;
 		{
