@@ -152,7 +152,7 @@ namespace TS::ItemSync
 		std::optional<std::uint64_t> ParseID(std::string_view a_text)
 		{
 			std::uint64_t id{};
-			if (std::from_chars(a_text.data(), a_text.data() + a_text.size(), id).ec != std::errc{} || id == 0) {
+			if (!BetaRules::Read(a_text, id) || id == 0) {
 				return std::nullopt;
 			}
 			return id;
@@ -336,8 +336,8 @@ namespace TS::ItemSync
 
 		void OnMessage(Net::Incoming&& a_in)
 		{
-			SKSE::GetTaskInterface()->AddTask([in = std::move(a_in)]() {
-				if (!State::inGame || !Settings::Get().syncItems) {
+			SKSE::GetTaskInterface()->AddTask([in = std::move(a_in), generation = Beta::epoch.load()]() {
+				if (!State::inGame || generation != Beta::epoch || !Net::IsConnected() || !Settings::Get().syncItems) {
 					return;
 				}
 				const std::string_view payload = in.payload;

@@ -220,7 +220,7 @@ namespace TS::Net
 			api = g_api;
 		}
 		if (!api || !api->getLocalConnectionID) {
-			return false;
+			return 0;
 		}
 		STRPM::ConnectionID id = 0;
 		return api->getLocalConnectionID(&id) == STRPM::Result::kOk ? id : 0;

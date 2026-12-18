@@ -145,6 +145,8 @@ namespace TS
 			Read(p, L"Beta", L"bSeats", fresh.seats);
 			Read(p, L"Beta", L"bCorpses", fresh.corpses);
 			Read(p, L"Beta", L"bRecovery", fresh.recovery);
+			Read(p, L"Beta", L"bDestruction", fresh.destruction);
+			Read(p, L"Beta", L"sBreakables", fresh.breakables);
 			Read(p, L"Beta", L"bInteractions", fresh.interactions);
 			Read(p, L"Beta", L"bObjectives", fresh.objectives);
 			Read(p, L"Beta", L"bNativeFirst", fresh.nativeFirst);

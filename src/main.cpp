@@ -37,7 +37,7 @@ namespace TS
 			Net::DiscoverOwnName();
 		}
 		Beta::Tick();
-	WordSync::Tick();
+		WordSync::Tick();
 		HouseSync::Tick();
 		ItemSync::Tick();
 	}

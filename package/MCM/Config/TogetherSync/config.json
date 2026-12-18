@@ -16,7 +16,7 @@
       "type": "text"
     },
     {
-      "text": "Every player should use the same settings.",
+      "text": "Match settings except for source and follower options.",
       "type": "text"
     }
   ],
@@ -82,6 +82,15 @@
           "id": "bRecovery:Beta",
           "text": "Combat recovery",
           "help": "Re-evaluate prolonged idle combat on locally allowlisted NPCs only. Requires sRecoveryRefs.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
+          "id": "bDestruction:Beta",
+          "text": "Selected breakable objects",
+          "help": "Mirror final destruction from the reference client. Requires sBreakables on both PCs. May permanently alter your save.",
           "type": "toggle",
           "valueOptions": {
             "sourceType": "ModSettingBool"

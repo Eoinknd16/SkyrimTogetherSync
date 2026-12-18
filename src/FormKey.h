@@ -128,7 +128,7 @@ namespace TS
 			}
 			RE::FormID id{};
 			const auto [ptr, ec] = std::from_chars(a_hex.data(), a_hex.data() + a_hex.size(), id, 16);
-			if (ec != std::errc{}) {
+			if (ec != std::errc{} || ptr != a_hex.data() + a_hex.size()) {
 				return std::nullopt;
 			}
 			return FormKey{ std::string(a_file), id };

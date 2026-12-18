@@ -1,5 +1,7 @@
 #include "Beta.h"
 #include "Notify.h"
+#include "Papyrus.h"
+#include <RE/B/BGSMovableStatic.h>
 #include <RE/S/SubtitleManager.h>
 #include "BetaRules.h"
 #include "FormKey.h"
@@ -64,6 +66,49 @@ namespace TS::Beta
 			}
 		};
 
+		std::set<RE::FormID> damageRequested;
+		Clock::time_point nextBreakables{};
+
+		// Never accept a damage amount from the network. Only apply the local
+		// maximum health of an explicitly selected non-explosive object.
+		unsigned BreakableHealth(RE::TESObjectREFR* ref)
+		{
+			if (!Nearby(ref, 1800) || ref->HasQuestObject() || !ref->GetBaseObject() ||
+				!Settings::Get().breakables.contains(Lower(Key(ref)))) return 0;
+			RE::BGSDestructibleObjectForm* form = ref->GetBaseObject()->As<RE::TESObjectACTI>();
+			if (!form) form = ref->GetBaseObject()->As<RE::BGSMovableStatic>();
+			auto* data = form ? form->data : nullptr;
+			if (!data || !data->stages || data->numStages <= 0 || data->numStages > 16 || data->health > 10000) return 0;
+			for (int i=0; i<data->numStages; ++i)
+				if (!data->stages[i] || data->stages[i]->explosion) return 0;
+			return data->health;
+		}
+
+		void ShareBroken()
+		{
+			unsigned checked=0;
+			for (const auto& entry : Settings::Get().breakables) {
+				if (++checked > 32) break;
+				auto parts=SplitFields(entry);
+				if (parts.size()!=2) continue;
+				auto key=FormKey::Parse(parts[0],parts[1]);
+				auto* ref=key ? key->Resolve<RE::TESObjectREFR>() : nullptr;
+				if (ref && ref->IsDestroyed() && BreakableHealth(ref))
+					Net::Broadcast(channel, std::format("BROKEN|{}|{}", ++serial, Key(ref)));
+			}
+		}
+
+		std::string_view FurnitureState(RE::Actor* actor)
+		{
+			if (actor->IsOnMount()) return "-";
+			switch (actor->GetSitSleepState()) {
+			case RE::SIT_SLEEP_STATE::kIsSitting: return "S";
+			case RE::SIT_SLEEP_STATE::kIsSleeping: return "B";
+			case RE::SIT_SLEEP_STATE::kNormal: return "W";
+			default: return "-";
+			}
+		}
+
 		bool ValidLine(std::string_view line)
 		{
 			if (line.empty() || line.size() > 350) return false;
@@ -106,6 +151,11 @@ namespace TS::Beta
 				auto f = SplitFields(m.payload);
 				std::uint64_t seq{};
 				if (f.size() < 4 || !BetaRules::Read(f[1], seq) || seq <= seen[m.sender]) return;
+				if (f[0]=="BUILD" && f.size()==4) {
+					if (cfg.diagnostics) SKSE::log::info("TogetherSync peer {} build {} reference client {}",m.senderName,f[2],f[3]);
+					seen[m.sender]=seq;
+					return;
+				}
 				auto k = FormKey::Parse(f[2], f[3]);
 				auto* ref = k ? k->Resolve<RE::TESObjectREFR>() : nullptr;
 				if (!Nearby(ref, 2200)) return;
@@ -119,6 +169,15 @@ namespace TS::Beta
 					return;
 				}
 				if (cfg.actorSource || cfg.actorSourceName.empty() || m.senderName != cfg.actorSourceName) return;
+				if (f[0] == "BROKEN" && f.size()==4 && cfg.destruction && !ref->IsDestroyed()) {
+					const auto health=BreakableHealth(ref);
+					if (health && !damageRequested.contains(ref->GetFormID()) &&
+						Papyrus::CallRefMethod(ref,"DamageObject",static_cast<float>(health))) {
+						damageRequested.insert(ref->GetFormID());
+						SKSE::log::info("Requested destruction of {}", k->ToString());
+					}
+					return;
+				}
 				if (f[0] == "LINE" && cfg.dialogue && f.size() == 5 && ref->As<RE::Actor>() && ValidLine(f[4])) {
 					Notify(std::format("{}: {}", FormName(ref), f[4]));
 					return;
@@ -129,10 +188,11 @@ namespace TS::Beta
 				auto seat = actor->GetOccupiedFurniture().get();
 				const auto seatKey = seat ? Key(seat.get()) : "";
 				const bool dead = actor->IsDead();
-				const bool sameSeat = !dead && seat && !seatKey.empty() && f[4] == "S" &&
-					seatKey == std::format("{}|{}", f[5], f[6]) && actor->IsSitting();
+				const bool furnitureReport = f[4]=="S" || f[4]=="B" || f[4]=="W";
+				const bool sameSeat = !dead && seat && !seatKey.empty() && furnitureReport &&
+					seatKey == std::format("{}|{}", f[5], f[6]) && FurnitureState(actor)==f[4];
 				if (cfg.diagnostics && ((f[4] == "C") != actor->IsInCombat() || (f[4] == "D") != dead ||
-					(f[4] == "S" && !sameSeat))) SKSE::log::info("NPC {} differs: peer {}, local dead={} combat={} furniture={}", k->ToString(), f[4], dead, actor->IsInCombat(), seatKey);
+					(furnitureReport && !sameSeat))) SKSE::log::info("NPC {} differs: peer {}, local dead={} combat={} furniture={}", k->ToString(), f[4], dead, actor->IsInCombat(), seatKey);
 				if (!(dead && f[4] == "D" && cfg.corpses) && !(sameSeat && cfg.seats)) return;
 				RE::NiPoint3 pos{};
 				if (!BetaRules::Read(f[7], pos.x) || !BetaRules::Read(f[8], pos.y) || !BetaRules::Read(f[9], pos.z)) return;
@@ -168,7 +228,7 @@ namespace TS::Beta
 				if (cfg.actorSource && (seat || dead || combat)) {
 					auto furniture = seat ? Key(seat.get()) : "";
 					if (furniture.empty()) furniture = "-|0";
-					const auto kind = dead ? "D" : combat ? "C" : "S";
+					const std::string_view kind = dead ? "D" : combat ? "C" : FurnitureState(actor);
 					reports.push_back(std::format("{}|{}|{}|{:.1f}|{:.1f}|{:.1f}", key, kind, furniture, pos.x, pos.y, pos.z));
 				}
 				if (!combat || dead || seat || actor->IsChild() || actor->IsEssential() || actor->IsPlayerTeammate() ||
@@ -216,6 +276,8 @@ namespace TS::Beta
 		corrected.clear();
 		watch.clear();
 		captions.clear();
+		damageRequested.clear();
+		nextBreakables={};
 		cursor = 0;
 		nextHello = nextScan = {};
 		QuestSync::Reset();
@@ -235,11 +297,16 @@ namespace TS::Beta
 		if (!connection) return;
 		auto now = Clock::now();
 		if (now >= nextHello) {
+			Net::Broadcast(channel,std::format("BUILD|{}|0.13-beta.1|{}",++serial,Settings::Get().actorSource));
 			QuestSync::SendHello();
 			ItemSync::SendHello();
 			nextHello = now + 90s;
 		}
 		QuestSync::Tick();
+		if (now >= nextBreakables && Settings::Get().actorSource && Settings::Get().destruction) {
+			nextBreakables = now + 10s;
+			ShareBroken();
+		}
 		if (now >= nextLine && Settings::Get().actorSource && Settings::Get().dialogue) {
 			nextLine = now + 500ms;
 			ShareLines();

@@ -14,12 +14,13 @@ namespace TS
 		bool seats{ false };
 		bool corpses{ false };
 		bool recovery{ false };
+		bool destruction{ false };
 		bool interactions{ false };
 		bool objectives{ false };
 		bool nativeFirst{ true };
 		std::unordered_set<std::string> questAllowlist;
 		std::unordered_set<std::string> recoveryRefs;
-		std::unordered_set<std::string> activators;
+		std::unordered_set<std::string> activators, breakables;
 		std::string actorSourceName;
 		// [General]
 		bool syncQuests{ true };

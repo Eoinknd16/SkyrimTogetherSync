@@ -1,4 +1,5 @@
 #include "QuestSync.h"
+#include <RE/B/BGSBaseAlias.h>
 #include "Beta.h"
 #include "BetaRules.h"
 
@@ -263,6 +264,40 @@ namespace TS::QuestSync
 			}
 		}
 
+		// Compare static reference aliases only. Dynamic IDs and player aliases
+		// cannot identify a common target on two separate saves.
+		std::string AliasKey(RE::TESQuest* q, std::uint32_t slot)
+		{
+			auto ref=q->GetAliasedRef(slot).get();
+			if (!ref || ref.get()==RE::PlayerCharacter::GetSingleton()) return {};
+			auto key=FormKey::From(ref.get());
+			return key ? key->ToString() : "";
+		}
+
+		void CompareAliases(const std::vector<std::string_view>& fields, const std::string& peer)
+		{
+			if (!Settings::Get().diagnostics || !Settings::Get().syncQuests || fields.size()<5 ||
+				fields.size()>41 || (fields.size()-5)%3!=0) return;
+			auto key=FormKey::Parse(fields[1],fields[2]);
+			auto* q=key ? key->Resolve<RE::TESQuest>() : nullptr;
+			if (!q || !Listed(q) || !IsShareable(q)) return;
+			unsigned stage{},instance{};
+			if (!BetaRules::Read(fields[3],stage) || !BetaRules::Read(fields[4],instance)) return;
+			if (!q->IsEnabled() || stage!=q->GetCurrentStageID() || instance!=q->currentInstanceID || Busy(q)) {
+				SKSE::log::info("Quest {} peer {} stage {} instance {} local stage {} instance {} active {} busy {}",
+					key->ToString(),peer,stage,instance,q->GetCurrentStageID(),q->currentInstanceID,q->IsEnabled(),Busy(q));
+				return;
+			}
+			for (std::size_t i=5; i<fields.size(); i+=3) {
+				unsigned slot{};
+				if (!BetaRules::Read(fields[i],slot)) continue;
+				auto here=AliasKey(q,slot);
+				auto there=std::format("{}|{}",fields[i+1],fields[i+2]);
+				if (here!=there) SKSE::log::info("Quest {} alias {} mismatch with {}: {} vs {}",
+					key->ToString(),slot,peer,here.empty()?"unresolved or local":here,there);
+			}
+		}
+
 		void OnMessage(Net::Incoming&& a_in)
 		{
 			// Runs on the STRPM thread: hop to the game thread before touching forms.
@@ -284,6 +319,7 @@ namespace TS::QuestSync
 				if (fields.empty()) {
 					return;
 				}
+				if (fields[0] == "CHECK") { CompareAliases(fields,in.senderName); return; }
 				if (fields[0] == "OBJ") { Objective(fields); } else if (fields[0] == "STAGE") {
 					HandleStage(fields, in.senderName);
 				} else if (fields[0] == "START") {
@@ -378,7 +414,7 @@ namespace TS::QuestSync
 			Notify(std::format("Quest progressed: {}",FormName(q)));
 			return true;
 		});
-		if (now < nextReport || !Settings::Get().objectives || Settings::Get().questAllowlist.empty()) return;
+		if (now < nextReport || (!Settings::Get().objectives && !Settings::Get().diagnostics) || Settings::Get().questAllowlist.empty()) return;
 		nextReport=now+12s;
 		auto* data=RE::TESDataHandler::GetSingleton();
 		if (!data) return;
@@ -386,6 +422,19 @@ namespace TS::QuestSync
 			if (!q || !q->IsEnabled() || !Listed(q) || !IsShareable(q) || Busy(q) || q->IsCompleted()) continue;
 			auto key=FormKey::From(q);
 			if (!key) continue;
+			if (Settings::Get().diagnostics) {
+				auto report=std::format("CHECK|{}|{}|{}",key->ToString(),q->GetCurrentStageID(),q->currentInstanceID);
+				unsigned count=0;
+				for (auto* alias : q->aliases) {
+					if (!alias) continue;
+					auto target=AliasKey(q,alias->aliasID);
+					if (target.empty()) continue;
+					report+=std::format("|{}|{}",alias->aliasID,target);
+					if (++count>=12) break;
+				}
+				Net::Broadcast(kChannel,report);
+			}
+			if (!Settings::Get().objectives) continue;
 			for (auto* o : q->objectives) {
 				if (!o) continue;
 				auto value=static_cast<unsigned>(o->state.get());
