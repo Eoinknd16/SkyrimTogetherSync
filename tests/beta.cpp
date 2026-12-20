@@ -4,6 +4,9 @@
 int main()
 {
 	using namespace TS::BetaRules;
+	assert(SelectSource(7,3,true,true)==3 && SelectSource(3,7,true,true)==3);
+	assert(SelectSource(7,3,true,false)==7 && SelectSource(7,3,false,true)==7);
+	assert(SelectSource(7,0,true,true)==7);
 	float x{};
 	unsigned id{};
 	assert(Read("3.5",x) && x==3.5f);

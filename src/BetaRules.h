@@ -16,6 +16,11 @@ namespace TS::BetaRules
 		return true;
 	}
 
+	constexpr std::uint64_t SelectSource(std::uint64_t current, std::uint64_t peer, bool nearby, bool fresh)
+	{
+		return fresh && nearby && peer && peer < current ? peer : current;
+	}
+
 	constexpr bool Wins(unsigned priority, std::uint64_t id, unsigned oldPriority, std::uint64_t oldId)
 	{
 		return id && (!oldId || id == oldId || priority > oldPriority || (priority == oldPriority && id < oldId));
