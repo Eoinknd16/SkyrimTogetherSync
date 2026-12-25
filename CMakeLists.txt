@@ -39,6 +39,7 @@ set(SOURCES
 	src/WordSync.cpp
 	src/HouseSync.cpp
 	src/ItemSync.cpp
+	src/WaitSync.cpp
 	src/ItemCodec.cpp
 	src/PapyrusAPI.cpp
 	src/Serialization.cpp

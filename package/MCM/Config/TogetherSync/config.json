@@ -187,6 +187,15 @@
           }
         },
         {
+          "id": "bSharedWaiting:General",
+          "text": "Wait together",
+          "help": "Pressing the Wait key asks the whole party how long to wait. Once everyone agrees, you all wait together and the clock moves on for everyone. Beds work as normal.",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
+        },
+        {
           "id": "bCatchUpOnJoin:General",
           "text": "Catch-up on join",
           "help": "When someone loads in or turns up in your world, bring them up to date with the party.",

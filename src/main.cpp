@@ -1,6 +1,7 @@
 #include "Beta.h"
 #include "HouseSync.h"
 #include "ItemSync.h"
+#include "WaitSync.h"
 #include "KeySync.h"
 #include "NameTags.h"
 #include "NewsFeed.h"
@@ -69,6 +70,7 @@ namespace
 		TS::WordSync::OnGameReady();
 		TS::HouseSync::OnGameReady();
 		TS::ItemSync::OnGameReady();
+		TS::WaitSync::OnGameReady();
 		if (!TS::Net::TryInit()) {
 			TS::Notify("TogetherSync: STR Plugin Messaging API not found - sharing is off");
 			return;
@@ -104,6 +106,7 @@ namespace
 			TS::WordSync::Install();
 			TS::HouseSync::Install();
 			TS::ItemSync::Install();
+			TS::WaitSync::Install();
 			// When another player's character appears in our world, send them our progress.
 			TS::Net::OnPeerJoined([]() {
 				SKSE::GetTaskInterface()->AddTask([]() {
@@ -134,7 +137,8 @@ namespace
 SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
 {
 	SetupLog();
-	SKSE::Init(a_skse);
+	// A little trampoline space for shared waiting's clock hook (WaitSync.cpp).
+	SKSE::Init(a_skse, { .trampoline = true, .trampolineSize = 64 });
 	SKSE::log::info("TogetherSync {} loading on Skyrim {}", SKSE::PluginDeclaration::GetSingleton()->GetVersion().string("."), a_skse->RuntimeVersion().string("."));
 
 	TS::Serialization::Register();
