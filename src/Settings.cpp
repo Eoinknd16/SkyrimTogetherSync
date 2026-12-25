@@ -162,6 +162,7 @@ namespace TS
 			Read(p, L"General", L"bSyncAlchemy", fresh.syncAlchemy);
 			Read(p, L"General", L"bSyncWordsOfPower", fresh.syncWords);
 			Read(p, L"General", L"bShareHouses", fresh.syncHouses);
+			Read(p, L"General", L"bSharedWaiting", fresh.sharedWaiting);
 
 			Read(p, L"Houses", L"sOwner", fresh.houseOwner);
 			Read(p, L"Houses", L"iOwnerChanged", fresh.houseOwnerChanged);

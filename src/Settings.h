@@ -33,6 +33,7 @@ namespace TS
 		bool syncHouses{ true };
 		bool syncItems{ true };
 		bool syncMovedObjects{ true };
+		bool sharedWaiting{ true };   // the Wait key asks the whole party, then everyone waits together
 
 		// [NewsFeed]
 		bool newsFeed{ true };
